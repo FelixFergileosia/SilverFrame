@@ -1,6 +1,6 @@
 # Explainer Media Service
 
-Daemon MCP lokal untuk film explainer. Ia mengerjakan bagian mekanis: perkiraan timing, rekaman narasi, still, cek layout, dan render MP4. Isi film (naskah `beats.json` dan adegan `scene.html`) tetap ditulis agen atau manusia.
+Daemon MCP lokal yang membantu agen AI (Claude, Codex, Grok) membuat video explainer. Ia mengerjakan bagian mekanis: perkiraan timing, rekaman narasi, still, cek layout, dan render MP4. Isi dan gaya film (naskah `beats.json` dan adegan `scene.html`) diputuskan agen dan skill-nya, bukan service ini.
 
 Setiap orang menjalankan daemon-nya sendiri di laptop masing-masing. Daemon hanya mendengarkan `127.0.0.1`, jadi tidak dipasang di server bersama.
 
@@ -18,6 +18,8 @@ Setiap orang menjalankan daemon-nya sendiri di laptop masing-masing. Daemon hany
 | `cancel` | sinkron | hentikan job dan proses anaknya |
 | `failure_report` | sinkron | percobaan TTS per kelas error, plus petunjuk per kelas |
 | `doctor` | sinkron | cek edge-tts, ffmpeg, Chromium, font, folder data |
+
+Aplikasi desktop Windows di [`desktop/`](desktop/README.md) adalah panel kendali untuk manusia: pindah penyedia narasi, API key ElevenLabs, status daemon, koneksi agen, dan job yang sedang berjalan.
 
 ## Prasyarat
 
@@ -87,6 +89,20 @@ tool_timeout_sec = 30
 ```
 
 Klien lain: transport streamable HTTP ke URL yang sama. Semua tool berat langsung mengembalikan `job_id`, jadi `tool_timeout_sec` pendek sudah cukup.
+
+## Penyedia narasi
+
+| Penyedia | `tts_provider` | Catatan |
+|----------|----------------|---------|
+| Microsoft | `edge` (default) | Suara Edge Read Aloud lewat edge-tts. Gratis tanpa akun. Endpoint tidak resmi, jadi klip kadang gagal lalu diulang. |
+| ElevenLabs | `elevenlabs` | API berbayar. Perlu API key dan `elevenlabs_voice` (voice_id). Karakter narasi dihitung dari kuota paket. |
+
+Penyedia dipilih di aplikasi desktop (halaman Narasi), di `config.toml`, atau per panggilan dengan argumen `provider` pada `narrate`. Untuk ElevenLabs:
+
+- API key disimpan di keyring OS (Windows Credential Manager, macOS Keychain, Secret Service), bukan di file. `ELEVENLABS_API_KEY` mengalahkan keyring.
+- Satu request per kalimat ke `POST /v1/text-to-speech/{voice_id}`, dengan `previous_text`/`next_text` supaya intonasi antar kalimat tetap menyambung (tidak dikirim untuk model v3/v4).
+- Key ditolak, kuota habis, atau voice_id salah langsung menggagalkan job dengan petunjuk, tanpa mengulang. Error 429 dan 5xx diulang seperti biasa.
+- Klip di-cache per teks + suara + rate + model + pengaturan suara. Klip Microsoft memakai kunci lama, jadi cache lama tetap terpakai.
 
 ## Kontrak folder kerja
 
@@ -165,7 +181,7 @@ Satu masalah yang muncul di banyak waktu dilaporkan sekali dengan daftar `times`
 
 ## Privasi
 
-Teks narasi adalah satu-satunya data yang meninggalkan laptop (Microsoft TTS lewat edge-tts). Sebelum mengirim, pemindai menolak kalimat yang memuat:
+Teks narasi adalah satu-satunya data yang meninggalkan laptop, ke penyedia yang dipilih (Microsoft atau ElevenLabs). Sebelum mengirim, pemindai menolak kalimat yang memuat:
 
 - hostname internal (`*.lan`, `*.local`, `*.internal`, `*.intranet`, `*.corp`, `*.home.arpa`)
 - IP privat (10/8, 172.16/12, 192.168/16) dan URL internal
@@ -178,7 +194,7 @@ Daemon tidak membaca kredensial. Teks narasi tersimpan hanya di folder data loka
 
 ## Konfigurasi
 
-Urutan: default → `config.toml` → variabel `EXPLAINER_MEDIA_*`.
+Urutan: default → `config.toml` → `settings.json` (ditulis aplikasi desktop) → variabel `EXPLAINER_MEDIA_*`. Nilai dari variabel lingkungan dikunci di aplikasi.
 
 Lokasi `config.toml`: `EXPLAINER_MEDIA_CONFIG`, atau di folder data:
 
@@ -219,6 +235,11 @@ Kunci yang salah ketik ditolak saat start dengan namanya.
 | `render_workers` | `EXPLAINER_MEDIA_RENDER_WORKERS` | 2 |
 | `jpeg_quality` | `EXPLAINER_MEDIA_JPEG_QUALITY` | 93 |
 | `cache_limit_bytes` | `EXPLAINER_MEDIA_CACHE_LIMIT_BYTES` | 5 GiB |
+| `tts_provider` | `EXPLAINER_MEDIA_TTS_PROVIDER` | `edge` |
+| `elevenlabs_voice` | `EXPLAINER_MEDIA_ELEVENLABS_VOICE` | kosong (pilih di aplikasi) |
+| `elevenlabs_model` | `EXPLAINER_MEDIA_ELEVENLABS_MODEL` | `eleven_multilingual_v2` |
+| `elevenlabs_language` | – | kosong (otomatis dari teks) |
+| `elevenlabs_stability` / `_similarity` / `_style` | – | 0,5 / 0,75 / 0 |
 | `block_patterns` | – | `[]` |
 | `max_times` | – | 300 waktu per panggilan stills/check_layout |
 | `log_retention_days` | – | 30 |
@@ -249,6 +270,14 @@ Chromium (Playwright) 1920×1080, 2 worker, JPEG 93, `libx264` preset medium CRF
 
 Patokan di satu laptop (film 292 dtk, 30 fps): render penuh 489 dtk, render ulang dari cache ±6 dtk, `range` dua chunk 32 dtk.
 
+## API untuk aplikasi desktop
+
+Selain `/mcp`, daemon melayani `/api/*` untuk panel kendali: status, doctor, job (lihat dan batalkan), pengaturan, penyedia (key, akun, suara, model, contoh suara), dan status pendaftaran agen. API ini tidak punya rute untuk membuat film. Pengamanannya:
+
+- Header `Host` harus `127.0.0.1:<port>` atau `localhost:<port>`.
+- Header `X-Explainer-Token` harus sama dengan isi `api-token` di folder data (dibuat saat daemon pertama kali start).
+- CORS hanya untuk origin aplikasi Tauri dan dev server Vite. Contoh suara dilayani lewat URL bertanda tangan HMAC.
+
 ## Masalah umum
 
 | Gejala | Sebab dan solusi |
@@ -259,6 +288,7 @@ Patokan di satu laptop (film 292 dtk, 30 fps): render penuh 489 dtk, render ulan
 | `scene.html must define a global function seek(t)` | `seek` dideklarasikan di dalam modul atau closure; jadikan global. |
 | `scene files changed after this job was queued` | Adegan diedit saat job masih antre/jalan. Panggil tool lagi. |
 | `narration rejected before sending` | Lihat bagian Privasi. |
+| `ElevenLabs refused the key` / `quota_exceeded` | Periksa key dan kuota di halaman Narasi aplikasi desktop, atau pindah ke Microsoft. |
 | Font berbeda di hasil | Pastikan adegan memakai `fonts.css` daemon atau Google Fonts (dialihkan ke lokal). |
 
 ## Pengembangan

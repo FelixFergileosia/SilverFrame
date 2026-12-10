@@ -141,6 +141,7 @@ def test_config_reads_toml_then_environment(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     monkeypatch.setenv("EXPLAINER_MEDIA_PORT", "4100")
+    monkeypatch.setenv("EXPLAINER_MEDIA_DATA", str(tmp_path / "data"))  # keep the real settings.json out of it
     cfg = Config.load(path)
     assert cfg.default_voice == "en-GB-RyanNeural"
     assert cfg.ffmpeg == "/opt/ffmpeg/bin/ffmpeg"

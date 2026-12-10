@@ -47,7 +47,7 @@ class SensitiveText(Exception):
         self.hits = hits
         places = "; ".join(f"beat {hit['beat']} sentence {hit['sentence']}: {hit['rule']} '{hit['match']}'" for hit in hits)
         super().__init__(
-            f"narration rejected before sending to Microsoft TTS: {places}. "
+            f"narration rejected before sending to the narration provider: {places}. "
             "Rewrite the sentence, or give it a `say` field with the spoken form, "
             "or pass allow_sensitive=true if this text may leave the machine."
         )

@@ -1,13 +1,16 @@
 """Tool API. Heavy tools return as soon as the job is queued."""
 
+import json
 import re
+import secrets
 import threading
 import time
 from pathlib import Path
 
-from . import ASSEMBLER_VERSION, RENDER_VERSION
+from . import ASSEMBLER_VERSION, RENDER_VERSION, credentials
 from .atomic import atomic_write_text
-from .config import Config
+from .config import EDITABLE, Config
+from .elevenlabs import ElevenLabsClient, ElevenLabsError, ElevenLabsSynthesizer
 from .hashing import key_of, sha256_file
 from .media_tools import configure as configure_media_tools
 from .render import scene_files
@@ -25,7 +28,14 @@ LANES = {
     "picture": ("stills", "check_layout", "render"),
 }
 VOICE_NAME = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]+){2,3}$")
+ELEVEN_VOICE_ID = re.compile(r"^[A-Za-z0-9]{10,40}$")
 RATE = re.compile(r"^[+-]\d{1,3}%$")
+PROVIDERS = {
+    "edge": {"name": "Microsoft (edge-tts)", "needs_key": False,
+             "note": "Free Microsoft Edge read-aloud voices. Unofficial endpoint, so clips sometimes fail and are retried."},
+    "elevenlabs": {"name": "ElevenLabs", "needs_key": True,
+                   "note": "Paid API with an account. Characters count against the plan quota."},
+}
 
 
 class Service:
@@ -38,7 +48,15 @@ class Service:
         from .cache import Cache
         self.cache = Cache(config.data_dir / "cache", config.cache_limit_bytes, self.store)
         self.versions = versions or detect_versions(config.ffmpeg)
-        self.synthesizer = synthesizer or EdgeTtsSynthesizer(config.edge_tts_exe)
+        # A test passes one synthesizer for every provider.
+        self._override = synthesizer
+        self.eleven = ElevenLabsClient(config.elevenlabs_base_url, lambda: credentials.get_key("elevenlabs"))
+        self.synthesizers = {
+            "edge": EdgeTtsSynthesizer(config.edge_tts_exe),
+            "elevenlabs": ElevenLabsSynthesizer(self.eleven),
+        }
+        self.api_token = _load_token(config.data_dir / "api-token")
+        self._settings_lock = threading.Lock()
         self.children = ChildRegistry()
         self.breaker = CircuitBreaker(config.circuit_failures, config.circuit_pause)
         self.started_at = time.time()
@@ -60,6 +78,17 @@ class Service:
 
     def stop(self) -> None:
         self._stop.set()
+
+    @property
+    def synthesizer(self):
+        return self.synthesizer_for(self.config.tts_provider)
+
+    def synthesizer_for(self, provider: str):
+        if self._override is not None:
+            return self._override
+        if provider not in self.synthesizers:
+            raise ValueError(f"unknown narration provider {provider!r}; choose one of {', '.join(PROVIDERS)}")
+        return self.synthesizers[provider]
 
     def close(self) -> None:
         self.stop()
@@ -159,6 +188,8 @@ class Service:
             "last_progress_at": job.last_progress_at,
             "attempts": job.attempts,
             "last_error": job.error,
+            "work_dir": job.work_dir,
+            "updated_at": job.updated_at,
         }
         if job.result is not None:
             body["result"] = job.result
@@ -201,24 +232,58 @@ class Service:
             job = self.store.finish(job_id, "succeeded", result=result)
         return self._public(job)
 
+    def _voice_for(self, provider: str, voice: str | None) -> str:
+        if provider == "elevenlabs":
+            voice = voice or self.config.elevenlabs_voice
+            if not voice:
+                raise ValueError("no ElevenLabs voice is selected; pick one in Settings or pass voice=<voice_id>")
+            if not ELEVEN_VOICE_ID.match(voice):
+                raise ValueError(f"voice {voice!r} is not an ElevenLabs voice_id")
+            if not credentials.get_key("elevenlabs"):
+                raise ValueError("no ElevenLabs API key is set; add it in Settings or set ELEVENLABS_API_KEY")
+            return voice
+        voice = voice or self.config.default_voice
+        if not VOICE_NAME.match(voice):
+            raise ValueError(f"voice {voice!r} is not an edge-tts voice name such as en-US-AndrewNeural")
+        return voice
+
+    def _provider_options(self, provider: str) -> tuple[dict | None, dict]:
+        """(cache-key fields, request options). Microsoft clips keep the original key so old clips stay valid."""
+        if provider != "elevenlabs":
+            return None, {}
+        options = {
+            "model": self.config.elevenlabs_model,
+            "language": self.config.elevenlabs_language,
+            "stability": self.config.elevenlabs_stability,
+            "similarity": self.config.elevenlabs_similarity,
+            "style": self.config.elevenlabs_style,
+        }
+        return {"provider": provider, **options}, options
+
     def narrate(self, work_dir: str, voice: str | None = None, rate: str | None = None,
-                allow_fallback_voice: bool = False, allow_sensitive: bool = False, refresh: bool = False) -> dict:
+                allow_fallback_voice: bool = False, allow_sensitive: bool = False, refresh: bool = False,
+                provider: str | None = None) -> dict:
         work = self._work(work_dir)
         beats = self._beats(work)
         if not allow_sensitive:
             hits = scan_beats(beats, self.rules)
             if hits:
                 raise SensitiveText(hits)
-        voice = voice or self.config.default_voice
+        provider = provider or self.config.tts_provider
+        if provider not in PROVIDERS:
+            raise ValueError(f"provider must be one of {', '.join(PROVIDERS)}, got {provider!r}")
+        voice = self._voice_for(provider, voice)
         rate = rate or self.config.default_rate
-        if not VOICE_NAME.match(voice):
-            raise ValueError(f"voice {voice!r} is not an edge-tts voice name such as en-US-AndrewNeural")
         if not RATE.match(rate):
             raise ValueError(f"rate {rate!r} must look like +0%, +10%, or -5%")
-        clips = plan_clips(beats, voice, rate)
+        clip_extra, provider_options = self._provider_options(provider)
+        clips = plan_clips(beats, voice, rate, clip_extra)
         params = {
             "tool": "narrate",
             "work_dir": str(work),
+            "provider": provider,
+            "clip_extra": clip_extra,
+            "provider_options": provider_options,
             "voice": voice,
             "rate": rate,
             "allow_fallback_voice": bool(allow_fallback_voice),
@@ -361,6 +426,166 @@ class Service:
         if hints:
             report["hints"] = hints
         return report
+
+
+    # ---- settings the desktop app edits -------------------------------------------------
+
+    def settings(self) -> dict:
+        locked = [name for name in EDITABLE if self.config.source_of(name) == "environment"]
+        return {
+            "values": {name: _plain(getattr(self.config, name)) for name in EDITABLE},
+            "sources": {name: self.config.source_of(name) for name in EDITABLE},
+            "locked": locked,
+            "file": str(self.config.settings_path()),
+        }
+
+    def update_settings(self, patch: dict) -> dict:
+        if not isinstance(patch, dict):
+            raise ValueError("settings must be a JSON object")
+        unknown = sorted(set(patch) - set(EDITABLE))
+        if unknown:
+            raise ValueError(f"not editable here: {', '.join(unknown)}")
+        locked = [name for name in patch if self.config.source_of(name) == "environment"]
+        if locked:
+            raise ValueError(f"set by environment variables, change them there: {', '.join(locked)}")
+        trial = Config(**{key: value for key, value in self.config.__dict__.items() if key != "sources"})
+        trial.apply(patch, "settings")
+        _validate_settings(trial)
+        with self._settings_lock:
+            path = self.config.settings_path()
+            stored = {}
+            if path.is_file():
+                try:
+                    stored = json.loads(path.read_text(encoding="utf-8"))
+                except ValueError:
+                    stored = {}
+            stored.update({name: _plain(getattr(trial, name)) for name in patch})
+            atomic_write_text(path, json.dumps(stored, ensure_ascii=False, indent=1))
+            self.config.apply(patch, "settings")
+            self.rules = compile_patterns(self.config.block_patterns)
+        return self.settings()
+
+    # ---- providers ------------------------------------------------------------------------
+
+    def providers(self) -> dict:
+        rows = []
+        for provider_id, info in PROVIDERS.items():
+            row = {"id": provider_id, **info, "active": provider_id == self.config.tts_provider}
+            if info["needs_key"]:
+                key = credentials.get_key(provider_id)
+                row.update(key_set=bool(key), key_hint=credentials.hint(key), key_source=credentials.key_source(provider_id))
+                row["ready"] = bool(key) and bool(self.config.elevenlabs_voice)
+            else:
+                row["ready"] = True
+            rows.append(row)
+        return {"active": self.config.tts_provider, "providers": rows}
+
+    def set_provider_key(self, provider: str, api_key: str) -> dict:
+        if provider != "elevenlabs":
+            raise ValueError(f"{provider} does not use an API key")
+        api_key = (api_key or "").strip()
+        if len(api_key) < 20:
+            raise ValueError("that does not look like an ElevenLabs API key")
+        account = None
+        try:
+            account = self.eleven.subscription(key=api_key)
+        except ElevenLabsError as exc:
+            # A key scoped without user_read still synthesizes; only a rejected key is refused.
+            if exc.code != "missing_permissions":
+                raise ValueError(f"ElevenLabs refused the key: {exc.message}") from exc
+        credentials.set_key(provider, api_key)
+        return {"saved": True, "key_hint": credentials.hint(api_key), "account": account}
+
+    def delete_provider_key(self, provider: str) -> dict:
+        credentials.delete_key(provider)
+        return {"deleted": True, "key_set": bool(credentials.get_key(provider))}
+
+    def eleven_account(self) -> dict:
+        try:
+            return self.eleven.subscription()
+        except ElevenLabsError as exc:
+            raise ValueError(str(exc)) from exc
+
+    def eleven_voices(self, search: str | None = None) -> list[dict]:
+        try:
+            return self.eleven.voices(search)
+        except ElevenLabsError as exc:
+            raise ValueError(str(exc)) from exc
+
+    def eleven_models(self) -> list[dict]:
+        from .elevenlabs import MODELS
+
+        if not credentials.get_key("elevenlabs"):
+            return MODELS
+        try:
+            return self.eleven.models() or MODELS
+        except ElevenLabsError:
+            return MODELS
+
+    def preview_voice(self, provider: str, voice: str | None = None, text: str | None = None) -> Path:
+        """Record one sample sentence with the chosen voice. Returns the mp3 path."""
+        text = (text or "This is how the narration of your explainer will sound.").strip()[:300]
+        hits = scan_beats([{"id": "preview", "s": [{"sub": text}]}], self.rules)
+        if hits:
+            raise SensitiveText(hits)
+        voice = self._voice_for(provider, voice)
+        clip_extra, options = self._provider_options(provider)
+        digest = key_of({"preview": text, "voice": voice, "provider": provider, **(clip_extra or {})})
+        dest = self.config.data_dir / "previews" / f"{digest}.mp3"
+        if dest.is_file() and dest.stat().st_size > 1000:
+            return dest
+        attempt = self.synthesizer_for(provider).synthesize(
+            text=text, voice=voice, rate=self.config.default_rate, dest=dest,
+            timeout=self.config.tts_timeout, options=options,
+        )
+        if not attempt.ok:
+            from .tts import HINTS
+
+            raise ValueError(f"preview failed: {attempt.error_line or attempt.error_class}. {HINTS.get(attempt.error_class, '')}".strip())
+        return dest
+
+def _load_token(path: Path) -> str:
+    """Shared secret for /api. Only processes that can read the data folder can use the HTTP API."""
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+        if len(token) >= 32:
+            return token
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(32)
+    atomic_write_text(path, token)
+    return token
+
+
+def _plain(value):
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, tuple):
+        return list(value)
+    return value
+
+
+def _validate_settings(cfg: Config) -> None:
+    if cfg.tts_provider not in PROVIDERS:
+        raise ValueError(f"tts_provider must be one of {', '.join(PROVIDERS)}")
+    if not VOICE_NAME.match(cfg.default_voice):
+        raise ValueError(f"default_voice {cfg.default_voice!r} is not an edge-tts voice name")
+    if not VOICE_NAME.match(cfg.fallback_voice):
+        raise ValueError(f"fallback_voice {cfg.fallback_voice!r} is not an edge-tts voice name")
+    if not RATE.match(cfg.default_rate):
+        raise ValueError("default_rate must look like +0%, +10%, or -5%")
+    if cfg.elevenlabs_voice and not ELEVEN_VOICE_ID.match(cfg.elevenlabs_voice):
+        raise ValueError("elevenlabs_voice must be an ElevenLabs voice_id")
+    for name in ("elevenlabs_stability", "elevenlabs_similarity", "elevenlabs_style"):
+        if not 0 <= getattr(cfg, name) <= 1:
+            raise ValueError(f"{name} must be between 0 and 1")
+    if cfg.elevenlabs_language and not re.fullmatch(r"[a-z]{2}", cfg.elevenlabs_language):
+        raise ValueError("elevenlabs_language must be a two-letter ISO 639-1 code such as en or id")
+    if not re.fullmatch(r"[a-z0-9_]{3,64}", cfg.elevenlabs_model):
+        raise ValueError("elevenlabs_model must be a model_id such as eleven_multilingual_v2")
+    if not 1 <= cfg.render_workers <= 8:
+        raise ValueError("render_workers must be from 1 to 8")
+    compile_patterns(cfg.block_patterns)
 
 
 def _brief(job: dict) -> dict:

@@ -27,7 +27,7 @@ from .render import (
     seconds_to_frames,
 )
 from .hashing import sha256_file
-from .timeline import parse_timing_js, word_count
+from .timeline import clip_key, parse_timing_js, word_count
 from .tts import HINTS
 
 
@@ -136,12 +136,14 @@ def _backoff(svc, failed_index: int) -> float:
     return float(table[min(failed_index, len(table) - 1)])
 
 
-def _digest(text: str, voice: str, rate: str) -> str:
-    return key_of({"text": text, "voice": voice, "rate": rate})
+class ProviderFailed(Exception):
+    pass
 
 
-def _synthesize_voice(svc, job, clip, voice: str):
-    digest = _digest(clip.text, voice, job.params["rate"])
+def _synthesize_voice(svc, job, clip, voice: str, options: dict | None = None):
+    provider = job.params.get("provider", "edge")
+    digest = clip_key(clip.text, voice, job.params["rate"], job.params.get("clip_extra"))
+    synthesizer = svc.synthesizer_for(provider)
     dest = svc.cache.path("clips", digest, ".mp3")
     refresh = bool(job.params.get("refresh")) and voice == job.params["voice"]
     with svc.cache.lock(digest):
@@ -153,7 +155,7 @@ def _synthesize_voice(svc, job, clip, voice: str):
                 raise Cancelled()
             svc.store.resume(job.id)
             tmp = dest.with_name(f".{digest}.{os.getpid()}.{attempt}.mp3")
-            last = svc.synthesizer.synthesize(
+            last = synthesizer.synthesize(
                 text=clip.text,
                 voice=voice,
                 rate=job.params["rate"],
@@ -161,6 +163,7 @@ def _synthesize_voice(svc, job, clip, voice: str):
                 timeout=svc.config.tts_timeout,
                 register=svc.children,
                 job_id=job.id,
+                options=options,
             )
             if not last.ok and svc.children.was_killed(job.id):
                 last.error_class = "Timeout"
@@ -177,6 +180,9 @@ def _synthesize_voice(svc, job, clip, voice: str):
                 tmp.unlink(missing_ok=True)
                 return {"status": "new", "voice": voice, "digest": digest}
             tmp.unlink(missing_ok=True)
+            if last.fatal:
+                hint = HINTS.get(last.error_class, "")
+                raise ProviderFailed(f"{provider} cannot record clip {clip.id}: {last.error_line}. {hint}".strip())
             pause = svc.breaker.record(False)
             delay = pause if pause else _backoff(svc, attempt)
             if delay and not _heartbeat(svc, job.id, delay):
@@ -195,15 +201,22 @@ def execute_narrate(svc, job) -> None:
     beats = load_beats(work / "beats.json")
     clips = []
     from .timeline import plan_clips
-    clips = plan_clips(beats, job.params["voice"], job.params["rate"])
+    clips = plan_clips(beats, job.params["voice"], job.params["rate"], job.params.get("clip_extra"))
     svc.store.mark_running(job.id, len(clips))
+    provider = job.params.get("provider", "edge")
+    base_options = dict(job.params.get("provider_options") or {})
     cached, fresh, fallback, empty = [], [], [], []
     digests = {}
     for index, clip in enumerate(clips):
         if _cancelled(svc, job.id):
             raise Cancelled()
-        outcome = _synthesize_voice(svc, job, clip, job.params["voice"])
-        if outcome["status"] == "empty" and job.params.get("allow_fallback_voice"):
+        options = {
+            **base_options,
+            "previous_text": clips[index - 1].text if index > 0 else None,
+            "next_text": clips[index + 1].text if index + 1 < len(clips) else None,
+        }
+        outcome = _synthesize_voice(svc, job, clip, job.params["voice"], options)
+        if outcome["status"] == "empty" and job.params.get("allow_fallback_voice") and provider == "edge":
             outcome = _synthesize_voice(svc, job, clip, svc.config.fallback_voice)
             if outcome["status"] in {"cached", "new"}:
                 outcome["status"] = "fallback"

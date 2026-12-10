@@ -25,11 +25,16 @@ HINTS = {
     "WSServerHandshakeError": "Microsoft refused the websocket handshake. A 403 here usually means edge-tts is "
                               "too old: upgrade it in the daemon's environment and run `explainer-media doctor`.",
     "403": "Microsoft returned 403. Upgrade edge-tts in the daemon's environment.",
-    "429": "Rate limited by Microsoft. Wait a few minutes, then call narrate again.",
+    "429": "Rate limited by the provider. Wait a few minutes, then call narrate again.",
     "NoAudioReceived": "The voice sometimes returns no audio. Calling narrate again continues the empty clips; "
                        "allow_fallback_voice=true uses the fallback voice for clips that keep failing.",
     "ClientConnectorError": "No connection to speech.platform.bing.com. Check the network or proxy.",
-    "Timeout": "edge-tts did not finish within the timeout and was killed.",
+    "Timeout": "The provider did not answer within the timeout.",
+    "ElevenLabsAuth": "ElevenLabs rejected the API key or it lacks text-to-speech permission. Set a valid key in Settings.",
+    "ElevenLabsQuota": "The ElevenLabs character quota is used up. Wait for the reset, upgrade the plan, or switch provider.",
+    "ElevenLabsVoice": "The ElevenLabs voice_id does not exist in this account. Pick a voice in Settings.",
+    "ElevenLabsRequest": "ElevenLabs refused the request (bad model, language, or text). The error line names the field.",
+    "503": "The provider had a server error. Calling narrate again usually works.",
 }
 
 
@@ -59,6 +64,8 @@ class Attempt:
     error_class: str
     error_line: str
     voice: str
+    # True when another attempt cannot help (bad key, quota, unknown voice).
+    fatal: bool = False
 
 
 class EdgeTtsSynthesizer:
@@ -66,7 +73,7 @@ class EdgeTtsSynthesizer:
         self.command = edge_tts_command(exe)
 
     def synthesize(self, *, text: str, voice: str, rate: str, dest: Path, timeout: float,
-                   register=None, job_id: str = "") -> Attempt:
+                   register=None, job_id: str = "", options: dict | None = None) -> Attempt:
         dest.parent.mkdir(parents=True, exist_ok=True)
         text_file = dest.with_suffix(".txt")
         text_file.write_text(text, encoding="utf-8")

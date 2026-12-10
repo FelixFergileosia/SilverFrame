@@ -82,7 +82,15 @@ class ClipPlan:
     content_hash: str
 
 
-def plan_clips(beats: list[dict], voice: str, rate: str) -> list[ClipPlan]:
+def clip_key(text: str, voice: str, rate: str, extra: dict | None = None) -> str:
+    """Cache key of one recorded sentence. Microsoft clips keep the original three-field key."""
+    payload = {"text": text, "voice": voice, "rate": rate}
+    if extra:
+        payload.update(extra)
+    return key_of(payload)
+
+
+def plan_clips(beats: list[dict], voice: str, rate: str, extra: dict | None = None) -> list[ClipPlan]:
     clips = []
     for beat in beats:
         last_index = len(beat["s"]) - 1
@@ -96,7 +104,7 @@ def plan_clips(beats: list[dict], voice: str, rate: str) -> list[ClipPlan]:
                 sub=sentence["sub"],
                 pause_after=pause_after(sentence, index == last_index),
                 step=sentence.get("step"),
-                content_hash=key_of({"text": text, "voice": voice, "rate": rate}),
+                content_hash=clip_key(text, voice, rate, extra),
             ))
     return clips
 

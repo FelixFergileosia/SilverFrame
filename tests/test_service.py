@@ -63,7 +63,8 @@ class FakeSynth:
         )
         shutil.copyfile(self._seed, dest)
 
-    def synthesize(self, *, text, voice, rate, dest, timeout, register=None, job_id=""):
+    def synthesize(self, *, text, voice, rate, dest, timeout, register=None, job_id="", options=None):
+        self.options = options
         self.calls.append((text, voice))
         if text in self.fail_text:
             return Attempt(False, "1", 0.02, "NoAudioReceived", "No audio was received.", voice)

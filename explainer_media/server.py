@@ -10,6 +10,7 @@ from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 
+from .api import register as register_api
 from .config import Config
 from .doctor import run_checks
 from .sensitive import SensitiveText
@@ -28,7 +29,7 @@ Order: draft_timing -> build scene.html -> check_layout and stills (mode='gate')
 narrate, stills, check_layout, and render return a job_id at once. Poll job_status until the state is
 succeeded, partial, failed, or cancelled. Narration and pictures run in separate lanes.
 The same inputs return the same job and reuse cached clips, frames, and chunks. refresh=true skips the cache.
-Narration text is sent to Microsoft TTS. Internal hosts, private IPs, emails, and token-like strings are rejected
+Narration text is sent to the chosen provider: Microsoft (edge-tts) or ElevenLabs. Internal hosts, private IPs, emails, and token-like strings are rejected
 unless allow_sensitive=true. The fallback voice is used only when allow_fallback_voice=true.
 Run doctor when a job fails for reasons outside the work folder."""
 
@@ -76,6 +77,8 @@ def build_server(service: Service) -> MCPServer:
         media = "text/css" if name.endswith(".css") else "font/woff2"
         return FileResponse(path, media_type=media)
 
+    register_api(mcp, service)
+
     @mcp.tool(description="Write an estimated timing.js from beats.json at 2.6 words per second, so the scene can be "
                           "built before narration exists. Synchronous.")
     @_tool_errors
@@ -89,13 +92,14 @@ def build_server(service: Service) -> MCPServer:
     @_tool_errors
     def narrate(
         work_dir: WorkDir,
-        voice: Annotated[str | None, Field(description="edge-tts voice, such as en-US-AndrewNeural. Default from config.")] = None,
+        voice: Annotated[str | None, Field(description="Microsoft voice name such as en-US-AndrewNeural, or an ElevenLabs voice_id. Default from Settings.")] = None,
         rate: Annotated[str | None, Field(description="Speaking rate such as +0%, +10%, -5%. Default from config.")] = None,
         allow_fallback_voice: Annotated[bool, Field(description="Record clips that keep failing with the fallback voice.")] = False,
         allow_sensitive: Annotated[bool, Field(description="Send text that the privacy scanner rejects anyway.")] = False,
         refresh: Refresh = False,
+        provider: Annotated[str | None, Field(description="'edge' (Microsoft) or 'elevenlabs'. Default: the provider chosen in Settings.")] = None,
     ) -> dict:
-        return service.narrate(work_dir, voice, rate, allow_fallback_voice, allow_sensitive, refresh)
+        return service.narrate(work_dir, voice, rate, allow_fallback_voice, allow_sensitive, refresh, provider)
 
     @mcp.tool(description="State, progress, attempt count, last error, and the result of one job.")
     @_tool_errors

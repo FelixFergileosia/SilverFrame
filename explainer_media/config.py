@@ -1,5 +1,6 @@
 """Settings come from defaults, then config.toml, then EXPLAINER_MEDIA_* variables."""
 
+import json
 import os
 import sys
 import tomllib
@@ -55,6 +56,18 @@ class Config:
     block_patterns: tuple = ()
     max_times: int = 300
     log_retention_days: int = 30
+    # "edge": Microsoft voices through edge-tts. "elevenlabs": the ElevenLabs API with the key in the OS keyring.
+    tts_provider: str = "edge"
+    elevenlabs_voice: str = ""
+    elevenlabs_voice_name: str = ""
+    elevenlabs_model: str = "eleven_multilingual_v2"
+    elevenlabs_language: str = ""
+    elevenlabs_stability: float = 0.5
+    elevenlabs_similarity: float = 0.75
+    elevenlabs_style: float = 0.0
+    elevenlabs_base_url: str = "https://api.elevenlabs.io"
+    # Where each value came from: default, config.toml path, settings, or environment.
+    sources: dict = field(default_factory=dict, repr=False, compare=False)
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
@@ -62,25 +75,43 @@ class Config:
         source = Path(path) if path else default_config_path()
         if source.is_file():
             cfg.apply(tomllib.loads(source.read_text(encoding="utf-8")), str(source))
-        cfg.apply(_env_values(), "environment")
+        env = _env_values()
+        cfg.apply(env, "environment")
+        stored = read_settings(cfg.settings_path())
+        cfg.apply({key: value for key, value in stored.items() if key in EDITABLE and key not in env}, "settings")
         return cfg
+
+    def settings_path(self) -> Path:
+        return self.data_dir / "settings.json"
 
     @classmethod
     def from_env(cls) -> "Config":
         return cls.load()
 
     def apply(self, values: dict, origin: str) -> None:
-        known = {item.name: item for item in fields(self)}
+        known = {item.name: item for item in fields(self) if item.name != "sources"}
         for name, value in values.items():
             name = TOML_ALIASES.get(name, name)
             if name not in known:
                 raise SystemExit(f"{origin}: unknown setting '{name}'")
             setattr(self, name, _coerce(known[name].type, value, name, origin))
+            self.sources[name] = origin
+
+    def source_of(self, name: str) -> str:
+        return self.sources.get(name, "default")
 
     def require_loopback(self) -> None:
         if self.host not in LOOPBACK:
             raise SystemExit(f"refusing to bind {self.host}; the daemon listens on loopback only")
 
+
+# Settings the desktop app may change. Everything else stays in config.toml or the environment.
+EDITABLE = (
+    "tts_provider", "default_voice", "fallback_voice", "default_rate",
+    "elevenlabs_voice", "elevenlabs_voice_name", "elevenlabs_model", "elevenlabs_language",
+    "elevenlabs_stability", "elevenlabs_similarity", "elevenlabs_style",
+    "render_workers", "block_patterns",
+)
 
 # Names people write in config.toml that differ from the field names.
 TOML_ALIASES = {"voice": "default_voice", "rate": "default_rate", "edge_tts": "edge_tts_exe", "data": "data_dir"}
@@ -102,7 +133,20 @@ ENV = {
     "EXPLAINER_MEDIA_FFMPEG": "ffmpeg",
     "EXPLAINER_MEDIA_FFPROBE": "ffprobe",
     "EXPLAINER_MEDIA_FONTS": "fonts_dir",
+    "EXPLAINER_MEDIA_TTS_PROVIDER": "tts_provider",
+    "EXPLAINER_MEDIA_ELEVENLABS_VOICE": "elevenlabs_voice",
+    "EXPLAINER_MEDIA_ELEVENLABS_MODEL": "elevenlabs_model",
+    "EXPLAINER_MEDIA_ELEVENLABS_BASE_URL": "elevenlabs_base_url",
 }
+
+
+def read_settings(path: Path) -> dict:
+    """settings.json holds what the desktop app saved. A broken file is ignored, not fatal."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _env_values() -> dict:
