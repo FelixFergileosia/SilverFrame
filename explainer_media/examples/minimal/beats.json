@@ -1,0 +1,16 @@
+[
+  {
+    "id": "hook",
+    "s": [
+      {"sub": "Every request carries a short-lived ticket."},
+      {"sub": "The server checks the ticket before it answers."}
+    ]
+  },
+  {
+    "id": "renew",
+    "s": [
+      {"sub": "When the ticket expires, the app asks for a new one."},
+      {"sub": "That is the whole loop.", "pause_after": 0.8}
+    ]
+  }
+]

@@ -1,0 +1,8 @@
+# Registered in ~/.grok/config.toml, ~/.codex/config.toml, and ~/.claude.json.
+# startup_timeout_sec limits the wait when the daemon is down.
+# Start the daemon with run-explainer-media.ps1 before a session that needs it.
+[mcp_servers.explainer-media]
+url = "http://127.0.0.1:3196/mcp"
+enabled = true
+startup_timeout_sec = 5
+tool_timeout_sec = 30

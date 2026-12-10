@@ -1,0 +1,56 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Served by the daemon; the renderer also serves it from disk when the daemon is not running. -->
+<link href="http://127.0.0.1:3196/fonts/fonts.css" rel="stylesheet">
+<style>
+  :root { --bg: #0c1a15; --panel: #13271f; --line: #24463a; --ink: #e8f5ee; --dim: #8fb3a3; --accent: #3ddc97; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink);
+               font-family: Roboto, system-ui, sans-serif; }
+  .card { position: absolute; left: 260px; width: 1400px; height: 300px; top: 330px; box-sizing: border-box;
+          padding: 48px 56px; border: 2px solid var(--line); border-radius: 20px; background: var(--panel); }
+  .card h2 { margin: 0 0 20px; font-size: 64px; font-weight: 700; }
+  .card p { margin: 0; font: 600 30px "JetBrains Mono", monospace; color: var(--accent); }
+  .badge { position: absolute; left: 260px; top: 230px; padding: 10px 22px; border-radius: 999px;
+           background: var(--accent); color: var(--bg); font-size: 26px; font-weight: 700; }
+  #bar { position: absolute; left: 0; top: 0; height: 8px; background: var(--accent); }
+  #sub { position: absolute; left: 160px; right: 160px; bottom: 60px; text-align: center; font-size: 40px;
+         font-weight: 500; color: var(--ink); text-shadow: 0 2px 8px #000; }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="badge" class="badge"></div>
+<div id="hook" class="card"><h2>One request, one ticket</h2><p>Authorization: Bearer &lt;ticket&gt;</p></div>
+<div id="renew" class="card"><h2>Renew before it runs out</h2><p>expired -&gt; ask for a new ticket</p></div>
+<div id="sub"></div>
+<script src="timing.js"></script>
+<script>
+// Contract: seek(t) draws the frame at t seconds from state alone; READY = true once fonts are loaded.
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
+
+function seek(t) {
+  document.getElementById('bar').style.width = `${(t / TIMING.total) * 1920}px`;
+  let subtitle = '';
+  TIMING.beats.forEach((beat, index) => {
+    const card = document.getElementById(beat.id);
+    if (!card) return;
+    const enter = ease((t - beat.start) / 0.5);
+    const leave = index < TIMING.beats.length - 1 ? ease((t - beat.end + 0.4) / 0.4) : 0;
+    const shown = t >= beat.start - 0.01 && t < beat.end + 0.01 ? enter * (1 - leave) : 0;
+    card.style.opacity = shown;
+    card.style.transform = `translateY(${(1 - enter) * 40}px)`;
+    if (shown > 0.5) document.getElementById('badge').textContent = `${index + 1} / ${TIMING.beats.length}`;
+    for (const sentence of beat.s) {
+      if (t >= sentence.start && t <= sentence.end + 0.15) subtitle = sentence.sub;
+    }
+  });
+  document.getElementById('sub').textContent = subtitle;
+}
+
+document.fonts.ready.then(() => { seek(0); window.READY = true; });
+</script>
+</body>
+</html>
