@@ -1,19 +1,24 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { DaemonOffline } from "./api";
+import { CloseIcon, Icon } from "./icons";
 
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [loading, setLoading] = useState(true);
+  const latest = useRef(0);
   const run = useCallback(async () => {
+    const id = ++latest.current;
     setLoading(true);
     try {
-      setData(await load());
+      const result = await load();
+      if (id !== latest.current) return;
+      setData(result);
       setError(null);
     } catch (err) {
-      setError(err as Error);
+      if (id === latest.current) setError(err as Error);
     } finally {
-      setLoading(false);
+      if (id === latest.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
@@ -34,30 +39,44 @@ export function usePoll(tick: () => void, ms: number) {
   }, [ms]);
 }
 
-export function View(props: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function Drawer(props: { label: string; title: string; children: ReactNode; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
   return (
-    <section className="view">
-      <header className="view-head">
-        <h1>{props.title}</h1>
-        <div className="lead truncate">{props.lead}</div>
-        {props.actions && <div className="actions">{props.actions}</div>}
+    <dialog ref={dialog} aria-labelledby="drawer-title" onCancel={props.onClose}
+            onClick={(event) => {
+              if (event.target === dialog.current && event.clientX < dialog.current.getBoundingClientRect().left) {
+                props.onClose();
+              }
+            }}>
+      <header className="row">
+        <div className="grow">
+          <div className="eyebrow">{props.label}</div>
+          <h2 id="drawer-title">{props.title}</h2>
+        </div>
+        <button className="btn" aria-label="Tutup detail" onClick={props.onClose}><CloseIcon /></button>
       </header>
-      <div className="view-body">{props.children}</div>
-    </section>
+      {props.children}
+    </dialog>
   );
 }
 
-export function Card(props: { title: string; note?: ReactNode; tools?: ReactNode; flush?: boolean; children: ReactNode; foot?: ReactNode }) {
+export function Card(props: { title: string; note?: ReactNode; tools?: ReactNode; children: ReactNode }) {
   return (
-    <div className="card">
-      <div className="card-head">
-        <h2>{props.title}</h2>
-        {props.note && <span className="note">{props.note}</span>}
+    <section className="card">
+      <header className="card-head">
+        <div className="grow">
+          <h2>{props.title}</h2>
+          {props.note && <div className="help">{props.note}</div>}
+        </div>
         {props.tools}
-      </div>
-      <div className={`card-body ${props.flush ? "flush" : ""}`}>{props.children}</div>
-      {props.foot && <div className="card-foot">{props.foot}</div>}
-    </div>
+      </header>
+      {props.children}
+    </section>
   );
 }
 
@@ -108,7 +127,7 @@ export function Notice(props: { tone?: "warn" | "error"; children: ReactNode }) 
   );
 }
 
-export function CopyBlock(props: { text: string; label: string }) {
+export function CopyButton(props: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
   async function copy() {
@@ -122,11 +141,18 @@ export function CopyBlock(props: { text: string; label: string }) {
     }
   }
   return (
-    <div className="copy">
+    <button className={props.label ? "btn primary" : "btn"} onClick={copy} aria-live="polite">
+      <Icon name={copied ? "check" : "copy"} />
+      {copied ? "Tersalin" : failed ? "Salin manual" : props.label ?? "Salin"}
+    </button>
+  );
+}
+
+export function CopyBlock(props: { text: string; label: string; action?: string }) {
+  return (
+    <div className="stack">
       <pre aria-label={props.label}>{props.text}</pre>
-      <button className="btn tiny" onClick={copy} aria-live="polite">
-        {copied ? "Tersalin" : failed ? "Salin manual" : "Salin"}
-      </button>
+      <div><CopyButton text={props.text} label={props.action ?? "Salin konfigurasi"} /></div>
     </div>
   );
 }

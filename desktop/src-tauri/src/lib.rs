@@ -95,11 +95,11 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![daemon_token, start_daemon])
         .setup(|app| {
-            let open = MenuItem::with_id(app, "open", "Buka Explainer Media", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", "Buka SilverFrame", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
             let mut tray = TrayIconBuilder::with_id("main")
-                .tooltip("Explainer Media")
+                .tooltip("SilverFrame")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -126,5 +126,5 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("error while running the Explainer Media desktop app");
+        .expect("error while running the SilverFrame desktop app");
 }

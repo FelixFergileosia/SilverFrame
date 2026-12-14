@@ -1,11 +1,12 @@
-import { Fragment, useState } from "react";
-import { api, type Agent } from "../api";
+import { useState } from "react";
+import { api, MCP_URL, type Agent } from "../api";
 import type { Daemon } from "../App";
-import { Card, CopyBlock, StateView, useLoad, View } from "../ui";
+import { Card, CopyBlock, CopyButton, Drawer, StateView, useLoad } from "../ui";
+import { Icon } from "../icons";
 
 function problemText(agent: Agent): string {
   if (agent.problem_kind === "url_mismatch") {
-    return `Terdaftar ke ${agent.url}, padahal daemon mendengarkan di http://127.0.0.1:3196/mcp.`;
+    return `Terdaftar ke ${agent.url}, padahal daemon mendengarkan di ${MCP_URL}.`;
   }
   if (agent.problem_kind === "disabled") return "Terdaftar, tapi dinonaktifkan (enabled = false).";
   return `File konfigurasi tidak bisa dibaca: ${agent.problem ?? ""}`;
@@ -22,8 +23,8 @@ function howText(agent: Agent): string {
 
 function verdict(agent: Agent): { word: string; tone: "ok" | "warn" | "fail" } {
   if (!agent.installed) return { word: "Tidak terpasang", tone: "warn" };
-  if (!agent.registered) return { word: "Belum terhubung", tone: "fail" };
   if (agent.problem) return { word: "Perlu diperbaiki", tone: "warn" };
+  if (!agent.registered) return { word: "Belum terhubung", tone: "fail" };
   return { word: "Terhubung", tone: "ok" };
 }
 
@@ -34,54 +35,68 @@ export default function Agents(props: { daemon: Daemon }) {
   const list = agents.data?.agents ?? [];
   const connected = list.filter((a) => a.registered && !a.problem).length;
 
+  const selected = list.find((agent) => agent.id === open);
+
   return (
-    <View title="Agen"
-          lead="Agen memakai service ini lewat MCP. Halaman ini hanya membaca konfigurasi mereka; tidak ada yang diubah otomatis."
-          actions={<button className="btn" onClick={agents.reload}>Periksa ulang</button>}>
-      <Card title="Koneksi MCP" flush note={agents.data ? `${connected} dari ${list.length} terhubung` : undefined}
-            foot={<>Alamat MCP: <span className="mono selectable">http://127.0.0.1:3196/mcp</span>. Setelah mengubah konfigurasi agen, buka sesi baru di agen itu.</>}>
+    <div className="stack">
+      <div className="row">
+        <div className="grow">
+          {agents.data && !agents.error && (
+            <span className={"badge " + (connected === list.length && connected ? "ok" : "warn")}>
+              {connected} dari {list.length} terhubung
+            </span>
+          )}
+          <p className="help">Panel hanya membaca konfigurasi lokal agen.</p>
+        </div>
+        <button className="btn" onClick={agents.reload} disabled={agents.loading}>
+          <Icon name="refresh" />Periksa ulang
+        </button>
+      </div>
+      <Card title="Endpoint MCP" note="Gunakan endpoint ini pada konfigurasi agen." tools={<CopyButton text={MCP_URL} />}>
+        <pre>{MCP_URL}</pre>
+      </Card>
+      <Card title="Agen yang dikenali" note="Status menunjukkan kecocokan konfigurasi dengan endpoint lokal.">
         <StateView loading={agents.loading} error={agents.error} onRetry={agents.reload}
                    loadingText="Membaca konfigurasi agen..." empty={!list.length}
-                   emptyTitle="Tidak ada agen yang dikenali" emptyText="Daemon tidak menemukan konfigurasi Claude, Codex, atau Grok di folder home.">
-          <table className="table">
-            <thead><tr><th className="shrink">Agen</th><th className="shrink">Status</th><th>File konfigurasi</th><th className="shrink" /></tr></thead>
-            <tbody>
-              {list.map((agent) => {
-                const state = verdict(agent);
-                const expanded = open === agent.id;
-                return (
-                  <Fragment key={agent.id}>
-                    <tr>
-                      <td className="shrink" style={{ fontWeight: 500 }}>{agent.name}</td>
-                      <td className="shrink"><span className={`mark ${state.tone}`}>{state.word}</span></td>
-                      <td style={{ maxWidth: 0 }}>
-                        <div className="mono truncate selectable" title={agent.config}>{agent.config}</div>
-                        {agent.problem && <div className="help" style={{ color: "var(--amber)" }}>{problemText(agent)}</div>}
-                      </td>
-                      <td className="shrink">
-                        <button className="btn tiny" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : agent.id)}>
-                          {expanded ? "Tutup" : state.tone === "ok" ? "Lihat konfigurasi" : "Cara menghubungkan"}
-                        </button>
-                      </td>
-                    </tr>
-                    {expanded && (
-                      <tr className="detail">
-                        <td colSpan={4}>
-                          <div className="form" style={{ padding: "4px 0" }}>
-                            {!agent.installed && <p className="help">{agent.name} belum terpasang di komputer ini. Snippet ini bisa dipakai setelah terpasang.</p>}
-                            <p className="help">{state.tone === "ok" ? "Blok konfigurasi yang direkomendasikan (URL-nya sudah cocok dengan yang terpasang):" : howText(agent)}</p>
-                            <CopyBlock label={`Konfigurasi ${agent.name}`} text={agent.snippet} />
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
+                   emptyTitle="Tidak ada agen yang dikenali" emptyText="Periksa instalasi Claude Code, Codex, atau Grok.">
+          <div className="list">
+            {list.map((agent) => {
+              const status = verdict(agent);
+              return (
+                <button key={agent.id} className="row agent" onClick={() => setOpen(agent.id)} aria-haspopup="dialog">
+                  <span className={"avatar " + agent.id}>{agent.id === "codex" ? "X" : agent.name[0]}</span>
+                  <span className="grow">
+                    <strong>{agent.name}</strong>
+                    <span className="mono truncate">{agent.config}</span>
+                    <span className="help truncate">{description(agent)}</span>
+                  </span>
+                  <span className={"badge " + status.tone}>{status.word}</span>
+                  <span className="link">{status.tone === "ok" ? "Lihat konfigurasi" : "Cara menghubungkan"}</span>
+                  <Icon name="next" size={13} />
+                </button>
+              );
+            })}
+          </div>
         </StateView>
       </Card>
-    </View>
+      {selected && (
+        <Drawer label="Konfigurasi MCP" title={selected.name} onClose={() => setOpen(null)}>
+          <span className={"badge " + verdict(selected).tone}>{verdict(selected).word}</span>
+          <p>{description(selected)}</p>
+          <h3>File konfigurasi</h3>
+          <pre>{selected.config}</pre>
+          <h2>{selected.kind === "command" ? "Perintah terminal" : "Blok konfigurasi TOML"}</h2>
+          <p>{verdict(selected).tone === "ok" ? "Konfigurasi yang direkomendasikan" : howText(selected)}</p>
+          <CopyBlock text={selected.snippet} label={"Konfigurasi " + selected.name} />
+          <div className="notice">Setelah mengubah konfigurasi secara manual, buka sesi baru di agen.</div>
+        </Drawer>
+      )}
+    </div>
   );
+}
+
+function description(agent: Agent) {
+  if (agent.problem) return problemText(agent);
+  if (!agent.installed) return agent.name + " belum terpasang di komputer ini.";
+  return agent.registered ? "Endpoint MCP sesuai dengan konfigurasi daemon." : "Endpoint MCP belum didaftarkan.";
 }

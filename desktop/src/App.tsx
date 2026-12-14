@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, DaemonOffline, inTauri, type Job, type Status } from "./api";
-import { CloseIcon, LinkIcon, MaximizeIcon, MinimizeIcon, PulseIcon, QueueIcon, RestoreIcon, WaveIcon } from "./icons";
+import { useRef, useState } from "react";
+import { api, DAEMON, inTauri, PROVIDER_NAME, type Job, type Status } from "./api";
+import { Icon } from "./icons";
+import WindowControls from "./WindowControls";
+import { ACTIVE } from "./jobs";
 import { usePoll } from "./ui";
 import Overview from "./pages/Overview";
 import Narration from "./pages/Narration";
@@ -10,14 +12,12 @@ import Activity from "./pages/Activity";
 export type PageId = "ringkasan" | "narasi" | "agen" | "aktivitas";
 export type Daemon = { state: "checking" } | { state: "offline"; reason: string } | { state: "online"; status: Status };
 
-const PAGES: { id: PageId; label: string; icon: ReactNode }[] = [
-  { id: "ringkasan", label: "Ringkasan", icon: <PulseIcon /> },
-  { id: "narasi", label: "Narasi", icon: <WaveIcon /> },
-  { id: "agen", label: "Agen", icon: <LinkIcon /> },
-  { id: "aktivitas", label: "Aktivitas", icon: <QueueIcon /> },
-];
-const ACTIVE = new Set(["queued", "running", "stalled"]);
-const PROVIDER_NAME: Record<string, string> = { edge: "Microsoft", elevenlabs: "ElevenLabs" };
+const PAGES = [
+  { id: "ringkasan", label: "Ringkasan", icon: "grid", lead: "Kesiapan service, dependensi, dan pekerjaan yang memerlukan perhatian." },
+  { id: "narasi", label: "Narasi", icon: "voice", lead: "Kelola penyedia suara, kredensial, dan kebijakan narasi." },
+  { id: "agen", label: "Agen", icon: "link", lead: "Hubungkan agen AI ke service lokal melalui MCP." },
+  { id: "aktivitas", label: "Aktivitas", icon: "queue", lead: "Pantau pekerjaan yang dijalankan agen dan tindak lanjuti kegagalan." },
+] as const;
 
 function savedPage(): PageId {
   try {
@@ -41,46 +41,17 @@ async function notifyFailure(job: Job) {
   });
 }
 
-/** Minimize, maximize/restore, and close-to-tray for the frameless window. Only rendered inside Tauri. */
-function WindowControls() {
-  const [maximized, setMaximized] = useState(false);
-  useEffect(() => {
-    let stop: (() => void) | undefined;
-    (async () => {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      const win = getCurrentWindow();
-      setMaximized(await win.isMaximized());
-      stop = await win.onResized(async () => setMaximized(await win.isMaximized()));
-    })();
-    return () => stop?.();
-  }, []);
-  async function act(what: "min" | "max" | "close") {
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    const win = getCurrentWindow();
-    if (what === "min") await win.minimize();
-    if (what === "max") await win.toggleMaximize();
-    if (what === "close") await win.hide();
-  }
-  return (
-    <div className="winctl">
-      <button onClick={() => act("min")} aria-label="Minimize" title="Minimize"><MinimizeIcon /></button>
-      <button onClick={() => act("max")} aria-label={maximized ? "Restore" : "Maximize"} title={maximized ? "Restore" : "Maximize"}>
-        {maximized ? <RestoreIcon /> : <MaximizeIcon />}
-      </button>
-      <button className="close" onClick={() => act("close")} aria-label="Tutup ke tray" title="Tutup ke tray (Keluar dari ikon tray)">
-        <CloseIcon />
-      </button>
-    </div>
-  );
-}
-
 export default function App() {
   const [page, setPage] = useState<PageId>(savedPage);
   const [daemon, setDaemon] = useState<Daemon>({ state: "checking" });
   const [jobs, setJobs] = useState<Job[]>([]);
   const seen = useRef<Map<string, string>>(new Map());
 
-  function go(next: PageId) {
+  const [activity, setActivity] = useState<{ problems: boolean; jobId?: string }>({ problems: false });
+  const pending = useRef(false);
+
+  function go(next: PageId, problems = false, jobId?: string) {
+    if (next === "aktivitas") setActivity({ problems, jobId });
     setPage(next);
     try {
       localStorage.setItem("page", next);
@@ -90,18 +61,23 @@ export default function App() {
   }
 
   async function refresh() {
+    if (pending.current) return;
+    pending.current = true;
     try {
       const status = await api.get<Status>("/api/status");
-      setDaemon({ state: "online", status });
       const list = (await api.get<{ jobs: Job[] }>("/api/jobs")).jobs;
+      setDaemon({ state: "online", status });
       for (const job of list) {
         const before = seen.current.get(job.job_id);
         if (before && before !== job.state && (job.state === "failed" || job.state === "partial")) notifyFailure(job);
         seen.current.set(job.job_id, job.state);
       }
-      setJobs(list);
+      setJobs(list.filter((job) => job.tool !== "draft_timing"));
     } catch (err) {
-      setDaemon({ state: "offline", reason: err instanceof DaemonOffline ? err.message : (err as Error).message });
+      setJobs([]);
+      setDaemon({ state: "offline", reason: (err as Error).message });
+    } finally {
+      pending.current = false;
     }
   }
 
@@ -116,45 +92,56 @@ export default function App() {
   return (
     <div className="app">
       <header className="titlebar" data-tauri-drag-region>
-        <span className="name" data-tauri-drag-region>Explainer Media</span>
-        <span className="where" data-tauri-drag-region>{current.label}</span>
-        <div className="drag" data-tauri-drag-region />
+        <span className="brand"><Icon name="film" /></span>
+        <span className="name" data-tauri-drag-region><strong>SilverFrame</strong></span>
+        <div className="grow" data-tauri-drag-region />
         {inTauri && <WindowControls />}
       </header>
-      <div className="rule" role="progressbar" aria-label="Progres job agen" aria-valuemin={0} aria-valuemax={100}
-           aria-valuenow={Math.round(progress)}>
-        <span style={{ width: `${progress}%` }} />
-      </div>
       <div className="body">
         <nav className="rail" aria-label="Menu utama">
+          <div className="eyebrow">Workspace</div>
           {PAGES.map((item) => (
             <button key={item.id} className="rail-item" aria-current={page === item.id ? "page" : undefined}
                     onClick={() => go(item.id)}>
-              {item.icon}
-              <span>{item.label}</span>
-              {item.id === "aktivitas" && active.length > 0 && (
-                <span className="count" aria-label={`${active.length} job berjalan`}>{active.length}</span>
-              )}
+              <Icon name={item.icon} />
+              {item.label}
+              {item.id === "aktivitas" && active.length > 0 && <span className="count">{active.length}</span>}
             </button>
           ))}
+          <div className="runtime row">
+            <Icon name="server" />
+            <div><strong>Runtime lokal</strong><div className="mono">{new URL(DAEMON).host}</div></div>
+          </div>
         </nav>
-        {page === "ringkasan" && <Overview daemon={daemon} jobs={jobs} go={go} onStarted={refresh} />}
-        {page === "narasi" && <Narration daemon={daemon} />}
-        {page === "agen" && <Agents daemon={daemon} />}
-        {page === "aktivitas" && <Activity daemon={daemon} jobs={jobs} onChange={refresh} />}
+        <main key={page} className={page}>
+          <header className="page-title">
+            <div className="grow">
+              <div className="eyebrow">Workspace / {current.label}</div>
+              <h1>{current.label}</h1>
+              <p>{current.lead}</p>
+            </div>
+            <span className={"badge " + daemon.state}>
+              {daemon.state === "online" ? "Daemon online" : daemon.state === "offline" ? "Daemon offline" : "Memeriksa daemon"}
+            </span>
+          </header>
+          {page === "ringkasan" && <Overview daemon={daemon} jobs={jobs} go={go} onStarted={refresh} />}
+          {page === "narasi" && <Narration daemon={daemon} onSaved={refresh} />}
+          {page === "agen" && <Agents daemon={daemon} />}
+          {page === "aktivitas" && <Activity daemon={daemon} jobs={jobs} onChange={refresh} initial={activity} />}
+        </main>
       </div>
       <footer className="statusbar" aria-live="polite">
-        <span className="item">
-          <span className={`dot ${daemon.state === "online" ? "on" : daemon.state === "offline" ? "off" : "wait"}`} />
-          {daemon.state === "online" ? "Daemon berjalan" : daemon.state === "offline" ? "Daemon mati" : "Memeriksa daemon"}
-        </span>
-        <span className="item mono">127.0.0.1:3196/mcp</span>
-        {daemon.state === "online" && (
-          <span className="item">Narasi: {PROVIDER_NAME[daemon.status.provider] ?? daemon.status.provider}</span>
-        )}
-        <span className="spacer" />
-        <span className="item">{active.length ? `${active.length} job berjalan` : "Tidak ada job berjalan"}</span>
-        {daemon.state === "online" && <span className="item mono">v{daemon.status.version}</span>}
+        <span className={"dot " + daemon.state} />
+        {daemon.state === "online" ? "Daemon berjalan" : daemon.state === "offline" ? "Daemon offline" : "Memeriksa daemon"}
+        <span className="mono">{new URL(DAEMON).host}/mcp</span>
+        {daemon.state === "online" && <>
+          <Icon name="voice" size={13} />
+          {PROVIDER_NAME[daemon.status.provider] ?? daemon.status.provider}
+          <span className="grow" />
+          {active.length ? active.length + " job aktif" : "Tidak ada job aktif"}
+          {active.length > 0 && <progress aria-label="Progres job agen" max={100} value={progress} />}
+          <span className="mono">v{daemon.status.version}</span>
+        </>}
       </footer>
     </div>
   );

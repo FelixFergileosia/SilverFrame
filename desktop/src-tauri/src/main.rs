@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    explainer_media_desktop_lib::run()
+    silverframe_lib::run()
 }

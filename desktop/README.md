@@ -1,6 +1,6 @@
-# Explainer Media (desktop)
+# SilverFrame Desktop
 
-Panel kendali Windows untuk daemon `explainer-media`. Aplikasi ini tidak membuat video. Agen (Claude, Codex, Grok) tetap memakai daemon lewat MCP; isi dan gaya video diputuskan agen dan skill-nya. Aplikasi ini untuk manusia yang mengatur dan mengawasi service itu.
+SilverFrame adalah panel kendali Windows untuk daemon `explainer-media`. Agen seperti Claude, Codex, dan Grok memakai daemon lewat MCP untuk membuat video. SilverFrame menampilkan pengaturan dan aktivitas daemon.
 
 | Halaman | Isi |
 |---------|-----|
@@ -34,3 +34,7 @@ npm run tauri build     # installer NSIS per pengguna di src-tauri/target/releas
 ```
 
 Ikon aplikasi masih ikon bawaan Tauri (placeholder). Ganti file di `src-tauri/icons/` dengan `npx tauri icon <gambar.png>` setelah ada logo.
+
+## Rilis Windows
+
+Samakan versi desktop di `package.json`, `src-tauri/Cargo.toml`, dan `src-tauri/tauri.conf.json`. Jalankan `npm run tauri build`, lalu unggah `SilverFrame_<versi>_x64-setup.exe` ke GitHub Release stabil dengan tag `desktop-v<versi>`. Launcher memeriksa nama tag dan nama installer ini untuk menentukan apakah versi baru tersedia.

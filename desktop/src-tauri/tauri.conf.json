@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Explainer Media",
-  "version": "0.1.0",
+  "productName": "SilverFrame",
+  "version": "0.1.1",
   "identifier": "com.explainermedia.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -13,19 +13,19 @@
     "windows": [
       {
         "label": "main",
-        "title": "Explainer Media",
+        "title": "SilverFrame",
         "width": 1180,
         "height": 780,
         "minWidth": 960,
         "minHeight": 640,
-        "backgroundColor": "#0c1a15",
+        "backgroundColor": "#101217",
         "decorations": false,
         "shadow": true,
         "resizable": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:3196; img-src 'self' data:; media-src 'self' http://127.0.0.1:3196 https:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'",
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:3196 https://api.github.com; img-src 'self' data:; media-src 'self' http://127.0.0.1:3196 https:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'",
       "devCsp": null
     }
   },

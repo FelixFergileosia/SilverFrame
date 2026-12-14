@@ -4,6 +4,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export const DAEMON = "http://127.0.0.1:3196";
+export const PROVIDER_NAME: Record<string, string> = { edge: "Microsoft", elevenlabs: "ElevenLabs" };
+export const MCP_URL = DAEMON + "/mcp";
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 export class ApiError extends Error {

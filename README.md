@@ -1,4 +1,4 @@
-# Explainer Media Service
+# SilverFrame
 
 Daemon MCP lokal yang membantu agen AI (Claude, Codex, Grok) membuat video explainer. Ia mengerjakan bagian mekanis: perkiraan timing, rekaman narasi, still, cek layout, dan render MP4. Isi dan gaya film (naskah `beats.json` dan adegan `scene.html`) diputuskan agen dan skill-nya, bukan service ini.
 
