@@ -1,5 +1,6 @@
 //! Thin shell around the explainer-media daemon. The daemon does the work; this file only
-//! reads its API token, starts it when it is down, and keeps the window in the tray.
+//! reads its API token, starts it when it is down, installs desktop updates, and keeps the
+//! window in the tray.
 
 use std::fs::OpenOptions;
 use std::net::{SocketAddr, TcpStream};
@@ -7,13 +8,17 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use tauri::ipc::Channel;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WindowEvent};
+use tauri_plugin_updater::UpdaterExt;
 
 const EXE: &str = if cfg!(windows) { "explainer-media.exe" } else { "explainer-media" };
 /// The UI talks to the same address (DAEMON in src/api.ts).
 const DAEMON_PORT: u16 = 3196;
+/// Desktop releases are tagged desktop-v<x.y.z> here (PROJECT in src/releases.ts).
+const REPOSITORY: &str = "FelixFergileosia/SilverFrame";
 
 /// Same rule as the daemon: EXPLAINER_MEDIA_DATA, else %LOCALAPPDATA%\explainer-media.
 fn data_dir() -> PathBuf {
@@ -93,6 +98,50 @@ async fn start_daemon(path: Option<String>) -> Result<bool, String> {
     Ok(true)
 }
 
+#[derive(Clone, serde::Serialize)]
+struct Download {
+    received: u64,
+    total: Option<u64>,
+}
+
+/// Installs the desktop release `tag` from its latest.json. The repository also publishes daemon
+/// releases, so the manifest URL is built from the desktop tag instead of `releases/latest`.
+/// The plugin checks the installer against the public key in tauri.conf.json before running it.
+/// On Windows the installer closes this app and starts the new version, so success never returns.
+#[tauri::command]
+async fn install_update(app: AppHandle, tag: String, progress: Channel<Download>) -> Result<(), String> {
+    let version = tag
+        .strip_prefix("desktop-v")
+        .filter(|v| v.split('.').count() == 3 && v.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
+        .ok_or_else(|| format!("{tag} is not a desktop release tag"))?;
+    let manifest = format!("https://github.com/{REPOSITORY}/releases/download/{tag}/latest.json");
+    let updater = app
+        .updater_builder()
+        .endpoints(vec![manifest.parse().map_err(|err| format!("{manifest}: {err}"))?])
+        .and_then(|builder| builder.build())
+        .map_err(|err| err.to_string())?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|err| err.to_string())?
+        .ok_or_else(|| format!("{tag} is not newer than the installed version"))?;
+    if update.version != version {
+        return Err(format!("{tag} announces version {} in latest.json", update.version));
+    }
+    let mut received = 0;
+    update
+        .download_and_install(
+            |chunk, total| {
+                received += chunk as u64;
+                let _ = progress.send(Download { received, total });
+            },
+            || {},
+        )
+        .await
+        .map_err(|err| err.to_string())?;
+    app.restart()
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -107,7 +156,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![daemon_token, start_daemon])
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![daemon_token, start_daemon, install_update])
         .setup(|app| {
             let open = MenuItem::with_id(app, "open", "Open SilverFrame", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;

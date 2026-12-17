@@ -1,6 +1,6 @@
 [package]
 name = "silverframe"
-version = "0.1.1"
+version = "0.1.2"
 description = "SilverFrame desktop control panel"
 authors = ["Felix Fergileosia"]
 license = "MIT"
@@ -21,6 +21,7 @@ tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri-plugin-updater = "2"
 
 [profile.release]
 codegen-units = 1

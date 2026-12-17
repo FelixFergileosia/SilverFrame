@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { version } from "../src-tauri/tauri.conf.json";
 import { daemonPath, inTauri, saveDaemonPath, startDaemon } from "./api";
 import { Icon } from "./icons";
-import { checkDesktopRelease, REPOSITORY } from "./releases";
+import { checkDesktopRelease, installDesktopUpdate, REPOSITORY, type Download } from "./releases";
 import { useLoad } from "./ui";
 import WindowControls from "./WindowControls";
 import "./launcher.css";
@@ -54,6 +54,8 @@ export default function Launcher({ onStart }: { onStart: (spawned: boolean) => v
   const [exePath, setExePath] = useState(daemonPath);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const [installing, setInstalling] = useState<Download | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const release = useLoad(() => checkDesktopRelease(version));
 
   useEffect(() => {
@@ -130,16 +132,47 @@ export default function Launcher({ onStart }: { onStart: (spawned: boolean) => v
     onStart(spawned);
   }
 
+  // On success the installer closes the app, so only a failure comes back here.
+  async function installUpdate(tag: string) {
+    setUpdateError(null);
+    setInstalling({ received: 0, total: null });
+    try {
+      await installDesktopUpdate(tag, setInstalling);
+    } catch (err) {
+      setUpdateError(String(err));
+      setInstalling(null);
+    }
+  }
+
   const update = release.data?.updateAvailable ? release.data.latest : null;
-  const releaseStatus = release.loading ? "Checking GitHub releases…"
+  const inApp = inTauri && !!update?.installable;
+  const downloaded = installing?.total ? Math.min(100, Math.round((installing.received / installing.total) * 100)) : null;
+  const releaseStatus = installing && update
+    ? downloaded === 100 ? "Installing v" + update.version + ". SilverFrame restarts when it finishes."
+      : "Downloading v" + update.version + "…" + (downloaded === null ? "" : " " + downloaded + "%")
+    : release.loading ? "Checking GitHub releases…"
     : release.error ? "Could not check for updates."
     : update ? "v" + update.version + " is available."
     : release.data?.latest ? "The desktop app is up to date."
     : "No Windows x64 installer has been released yet.";
-  const releaseLink = (
-    <button type="button" className="launcher-outline" onClick={() => openLink(update?.download ?? "/releases")}>
-      <Icon name={update ? "download" : "external"} />{update ? "Download installer" : "View releases on GitHub"}
-    </button>
+  const releaseActions = (
+    <div className="launcher-update">
+      {installing && (
+        <progress aria-label="Update download" max={installing.total ?? undefined}
+                  value={installing.total ? installing.received : undefined} />
+      )}
+      {update && inApp && !installing && (
+        <button type="button" className="launcher-outline launcher-install" onClick={() => installUpdate(update.tag)}>
+          <Icon name="download" />Update to v{update.version}
+        </button>
+      )}
+      {updateError && <p className="launcher-update-error" role="alert">The update failed: {updateError}</p>}
+      {(!inApp || updateError) && !installing && (
+        <button type="button" className="launcher-outline" onClick={() => openLink(update?.download ?? "/releases")}>
+          <Icon name={update ? "download" : "external"} />{update ? "Download installer" : "View releases on GitHub"}
+        </button>
+      )}
+    </div>
   );
 
   function musicControls(id: string) {
@@ -205,14 +238,14 @@ export default function Launcher({ onStart }: { onStart: (spawned: boolean) => v
                   <p>Desktop version</p>
                   <strong>v{version}</strong>
                 </div>
-                <button type="button" className="launcher-start" onClick={start} disabled={starting}>
+                <button type="button" className="launcher-start" onClick={start} disabled={starting || !!installing}>
                   <Icon name="play" size={22} />{starting ? "Starting…" : "Run SilverFrame"}
                 </button>
               </section>
               <section className="launcher-panel launcher-releases">
                 <h2><Icon name="refresh" size={20} />Updates</h2>
                 <p role="status">{releaseStatus}</p>
-                {releaseLink}
+                {releaseActions}
               </section>
             </div>
           )}
@@ -221,8 +254,8 @@ export default function Launcher({ onStart }: { onStart: (spawned: boolean) => v
               <h2>Desktop version v{version}</h2>
               <div className="stack">
                 <p role="status">{releaseStatus}</p>
-                {releaseLink}
-                <button type="button" className="launcher-outline" onClick={release.reload} disabled={release.loading}>
+                {releaseActions}
+                <button type="button" className="launcher-outline" onClick={release.reload} disabled={release.loading || !!installing}>
                   <Icon name="refresh" />Check again
                 </button>
               </div>

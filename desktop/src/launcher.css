@@ -156,6 +156,11 @@
 .launcher-releases p { margin: 16px 0; }
 .launcher-outline { width: 100%; color: #f5f3ff; border: 1px solid #bab2f58f; }
 .launcher-outline:hover { background: #9b86f21e; }
+.launcher-update { display: grid; gap: 10px; }
+.launcher-update progress { width: 100%; height: 6px; accent-color: #9c7cff; }
+.launcher-install { color: #fff; font-weight: 650; background: var(--launcher-gradient); border-color: #b393ff9b; }
+.launcher-install:hover { background: linear-gradient(175deg, #7869ff, #7849c5); }
+.launcher-update .launcher-update-error { margin: 0; font-size: 12.5px; color: #ffc0c8; overflow-wrap: anywhere; }
 .launcher-detail { max-width: 380px; }
 .launcher-detail h2 { margin-bottom: 17px; font-size: 17px; }
 .launcher-detail .launcher-sound { max-width: 300px; }
