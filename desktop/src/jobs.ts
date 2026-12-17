@@ -3,18 +3,18 @@ import type { Job } from "./api";
 export const ACTIVE = new Set(["queued", "running", "stalled"]);
 export const PROBLEM = new Set(["failed", "partial", "stalled"]);
 export const STATE_WORD: Record<Job["state"], string> = {
-  queued: "Antre",
-  running: "Berjalan",
-  stalled: "Macet",
-  succeeded: "Selesai",
-  partial: "Belum lengkap",
-  failed: "Gagal",
-  cancelled: "Dibatalkan",
+  queued: "Queued",
+  running: "Running",
+  stalled: "Stalled",
+  succeeded: "Done",
+  partial: "Incomplete",
+  failed: "Failed",
+  cancelled: "Cancelled",
 };
 export const TOOL_WORD: Record<string, string> = {
-  narrate: "Narasi",
-  stills: "Still",
-  check_layout: "Cek layout",
+  narrate: "Narration",
+  stills: "Stills",
+  check_layout: "Layout check",
   render: "Render",
 };
 

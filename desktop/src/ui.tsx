@@ -58,7 +58,7 @@ export function Drawer(props: { label: string; title: string; children: ReactNod
           <div className="eyebrow">{props.label}</div>
           <h2 id="drawer-title">{props.title}</h2>
         </div>
-        <button className="btn" aria-label="Tutup detail" onClick={props.onClose}><CloseIcon /></button>
+        <button className="btn" aria-label="Close details" onClick={props.onClose}><CloseIcon /></button>
       </header>
       {props.children}
     </dialog>
@@ -95,9 +95,9 @@ export function StateView(props: {
     const offline = props.error instanceof DaemonOffline;
     return (
       <div className="state-view" role="alert">
-        <h3>{offline ? "Daemon tidak menjawab" : "Gagal memuat"}</h3>
-        <p>{offline ? "Nyalakan daemon dari halaman Ringkasan, lalu coba lagi." : props.error.message}</p>
-        {props.onRetry && <button className="btn tiny" onClick={props.onRetry}>Coba lagi</button>}
+        <h3>{offline ? "The daemon is not answering" : "Could not load"}</h3>
+        <p>{offline ? "Go back to the launcher and press Run SilverFrame to start it, then try again." : props.error.message}</p>
+        {props.onRetry && <button className="btn tiny" onClick={props.onRetry}>Try again</button>}
       </div>
     );
   }
@@ -143,7 +143,7 @@ export function CopyButton(props: { text: string; label?: string }) {
   return (
     <button className={props.label ? "btn primary" : "btn"} onClick={copy} aria-live="polite">
       <Icon name={copied ? "check" : "copy"} />
-      {copied ? "Tersalin" : failed ? "Salin manual" : props.label ?? "Salin"}
+      {copied ? "Copied" : failed ? "Copy manually" : props.label ?? "Copy"}
     </button>
   );
 }
@@ -152,7 +152,7 @@ export function CopyBlock(props: { text: string; label: string; action?: string 
   return (
     <div className="stack">
       <pre aria-label={props.label}>{props.text}</pre>
-      <div><CopyButton text={props.text} label={props.action ?? "Salin konfigurasi"} /></div>
+      <div><CopyButton text={props.text} label={props.action ?? "Copy configuration"} /></div>
     </div>
   );
 }
@@ -160,16 +160,17 @@ export function CopyBlock(props: { text: string; label: string; action?: string 
 export function since(iso: string | null | undefined): string {
   if (!iso) return "";
   const secs = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (secs < 60) return "baru saja";
-  if (secs < 3600) return `${Math.floor(secs / 60)} menit lalu`;
-  if (secs < 86400) return `${Math.floor(secs / 3600)} jam lalu`;
-  return `${Math.floor(secs / 86400)} hari lalu`;
+  if (secs < 60) return "just now";
+  if (secs < 3600) return `${Math.floor(secs / 60)} min ago`;
+  if (secs < 86400) return `${Math.floor(secs / 3600)} h ago`;
+  const days = Math.floor(secs / 86400);
+  return days === 1 ? "1 day ago" : `${days} days ago`;
 }
 
 export function uptime(secs: number): string {
   const h = Math.floor(secs / 3600);
   const m = Math.floor((secs % 3600) / 60);
-  return h ? `${h} j ${m} m` : `${m} m`;
+  return h ? `${h} h ${m} m` : `${m} m`;
 }
 
-export const number = new Intl.NumberFormat("id-ID");
+export const number = new Intl.NumberFormat("en-US");

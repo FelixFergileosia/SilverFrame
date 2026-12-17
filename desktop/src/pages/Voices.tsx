@@ -67,14 +67,14 @@ function ElevenVoices(props: { selected: string; onPick: (voice: ElevenVoice) =>
     <>
       <form className="row search" onSubmit={(event) => { event.preventDefault(); setQuery(search.trim()); }}>
         <Icon name="search" />
-        <input aria-label="Cari suara" value={search} onChange={(e) => setSearch(e.target.value)}
-               placeholder="Cari nama, aksen, atau gaya…" />
-        <button className="btn">Cari</button>
+        <input aria-label="Search voices" value={search} onChange={(e) => setSearch(e.target.value)}
+               placeholder="Search by name, accent, or style…" />
+        <button className="btn">Search</button>
       </form>
       <StateView loading={voices.loading} error={voices.error} onRetry={voices.reload}
-                 loadingText="Memuat suara dari akun ElevenLabs..." empty={!list.length}
-                 emptyTitle={query ? "Tidak ada suara yang cocok" : "Akun ini belum punya suara"}
-                 emptyText={query ? "Coba kata lain, misalnya american, calm, atau narration." : "Tambahkan suara di Voice Library elevenlabs.io, lalu cari lagi."}>
+                 loadingText="Loading voices from the ElevenLabs account..." empty={!list.length}
+                 emptyTitle={query ? "No matching voices" : "This account has no voices yet"}
+                 emptyText={query ? "Try another word, such as american, calm, or narration." : "Add voices from the Voice Library at elevenlabs.io, then search again."}>
         <div className="list">
           {list.map((voice) => {
             const chosen = voice.voice_id === props.selected;
@@ -87,11 +87,11 @@ function ElevenVoices(props: { selected: string; onPick: (voice: ElevenVoice) =>
                   <p className="help">{Object.values(voice.labels ?? {}).filter(Boolean).join(" · ")}</p>
                 </div>
                 <button className="btn" onClick={() => listen(voice)} disabled={player.loading}
-                        aria-label={(playing ? "Hentikan" : "Dengar") + " contoh " + voice.name}>
-                  <Icon name="play" />{playing ? "Hentikan" : voice.preview_url ? "Dengar" : "Dengar (pakai kuota)"}
+                        aria-label={(playing ? "Stop" : "Play") + " sample of " + voice.name}>
+                  <Icon name="play" />{playing ? "Stop" : voice.preview_url ? "Listen" : "Listen (uses quota)"}
                 </button>
                 <button className={chosen ? "btn quiet" : "btn primary"} disabled={chosen || props.locked}
-                        onClick={() => props.onPick(voice)}>{chosen ? "Dipilih" : "Pilih"}</button>
+                        onClick={() => props.onPick(voice)}>{chosen ? "Selected" : "Select"}</button>
               </div>
             );
           })}
@@ -120,27 +120,27 @@ function EdgeVoices(props: { voice: string; locked: boolean; onPick: (voice: str
 
   return (
     <StateView loading={voices.loading} error={voices.error} onRetry={voices.reload}
-               loadingText="Memuat daftar suara Microsoft..." empty={!all.length}
-               emptyTitle="Daftar suara kosong" emptyText="Microsoft tidak mengembalikan daftar suara. Periksa koneksi internet, lalu coba lagi.">
+               loadingText="Loading Microsoft voices..." empty={!all.length}
+               emptyTitle="The voice list is empty" emptyText="Microsoft returned no voices. Check the internet connection, then try again.">
       <div className="form">
         <div className="grid-2">
           <label className="field">
-            <span>Bahasa dan wilayah</span>
+            <span>Language and region</span>
             <select className="input" value={locale} onChange={(e) => setLocale(e.target.value)} disabled={props.locked}>
               {locales.map((code) => <option key={code} value={code}>{code}</option>)}
             </select>
           </label>
           <label className="field">
-            <span>Suara</span>
+            <span>Voice</span>
             <select className="input" value={selected ? props.voice : ""}
                     onChange={(e) => props.onPick(e.target.value)} disabled={props.locked}>
-              {!selected && <option value="">Pilih suara {locale}</option>}
+              {!selected && <option value="">Choose a {locale} voice</option>}
               {shown.map((v) => <option key={v.voice_id} value={v.voice_id}>{v.voice_id.split("-").slice(2).join("-")} ({v.gender})</option>)}
             </select>
           </label>
         </div>
         <div className="row">
-          <button className="btn" onClick={listen} disabled={player.loading || !selected}><Icon name="play" />{player.playing === props.voice ? "Hentikan" : "Dengar contoh"}</button>
+          <button className="btn" onClick={listen} disabled={player.loading || !selected}><Icon name="play" />{player.playing === props.voice ? "Stop" : "Play sample"}</button>
           <span className="mono help truncate">{props.voice}</span>
         </div>
       </div>
@@ -162,18 +162,18 @@ export default function Voices(props: {
     <div className="stack">
       {(player.error || player.loading) && (
         <div className="preview-status">
-          {player.error ? <Notice tone="error">{player.error}</Notice> : <span role="status">Memuat contoh suara…</span>}
+          {player.error ? <Notice tone="error">{player.error}</Notice> : <span role="status">Loading voice sample…</span>}
         </div>
       )}
-      <Card title="Suara Microsoft" note="Tetap tersedia untuk fallback yang didukung.">
+      <Card title="Microsoft voices" note="Stays available as a supported fallback.">
         <EdgeVoices voice={props.microsoft} locked={props.locked.has("default_voice")} onPick={props.onMicrosoft} player={player} />
       </Card>
-      <Card title="Perpustakaan suara ElevenLabs" note="Temukan suara berdasarkan nama, aksen, atau gaya."
-            tools={props.elevenId && <span className="badge ok">Dipilih · {props.elevenName || props.elevenId}</span>}>
+      <Card title="ElevenLabs voice library" note="Find voices by name, accent, or style."
+            tools={props.elevenId && <span className="badge ok">Selected · {props.elevenName || props.elevenId}</span>}>
         {props.hasKey ? (
           <ElevenVoices selected={props.elevenId} player={player} onPick={props.onEleven}
                         locked={props.locked.has("elevenlabs_voice") || props.locked.has("elevenlabs_voice_name")} />
-        ) : <p>Simpan API key di tab Penyedia untuk memuat daftar suara.</p>}
+        ) : <p>Save an API key on the Provider tab to load the voice list.</p>}
       </Card>
     </div>
   );

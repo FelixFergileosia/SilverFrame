@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { version } from "../src-tauri/tauri.conf.json";
-import { inTauri } from "./api";
+import { daemonPath, inTauri, saveDaemonPath, startDaemon } from "./api";
 import { Icon } from "./icons";
 import { checkDesktopRelease, REPOSITORY } from "./releases";
 import { useLoad } from "./ui";
@@ -9,9 +9,9 @@ import "./launcher.css";
 
 const STATIC = import.meta.env.BASE_URL + "launcher/";
 const tabs = [
-  { title: "Beranda", icon: "home" },
-  { title: "Pembaruan", icon: "download" },
-  { title: "Pengaturan", icon: "style" },
+  { title: "Home", icon: "home" },
+  { title: "Updates", icon: "download" },
+  { title: "Settings", icon: "style" },
 ] as const;
 
 function initialVolume() {
@@ -43,14 +43,17 @@ async function openGitHub(path = "") {
   }
 }
 
-export default function Launcher({ onStart }: { onStart: () => void }) {
+export default function Launcher({ onStart }: { onStart: (spawned: boolean) => void }) {
   const audio = useRef<HTMLAudioElement>(null);
   const wantsMusic = useRef(initialMusic());
-  const [tab, setTab] = useState<typeof tabs[number]["title"]>("Beranda");
+  const [tab, setTab] = useState<typeof tabs[number]["title"]>("Home");
   const [volume, setVolume] = useState(initialVolume);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
   const [linkError, setLinkError] = useState(false);
+  const [exePath, setExePath] = useState(daemonPath);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const release = useLoad(() => checkDesktopRelease(version));
 
   useEffect(() => {
@@ -105,20 +108,37 @@ export default function Launcher({ onStart }: { onStart: () => void }) {
     }
   }
 
-  function start() {
+  function changeExePath(value: string) {
+    setExePath(value);
+    setStartError(null);
+    saveDaemonPath(value.trim());
+  }
+
+  // Run starts the daemon too; the panel then only waits for it to answer.
+  async function start() {
+    setStarting(true);
+    setStartError(null);
+    let spawned = false;
+    try {
+      if (inTauri) spawned = await startDaemon(exePath.trim());
+    } catch (err) {
+      setStartError(String(err));
+      setStarting(false);
+      return;
+    }
     audio.current?.pause();
-    onStart();
+    onStart(spawned);
   }
 
   const update = release.data?.updateAvailable ? release.data.latest : null;
-  const releaseStatus = release.loading ? "Memeriksa rilis GitHub…"
-    : release.error ? "Gagal memeriksa pembaruan."
-    : update ? "v" + update.version + " tersedia."
-    : release.data?.latest ? "Versi desktop sudah terbaru."
-    : "Belum ada installer Windows x64 yang dirilis.";
+  const releaseStatus = release.loading ? "Checking GitHub releases…"
+    : release.error ? "Could not check for updates."
+    : update ? "v" + update.version + " is available."
+    : release.data?.latest ? "The desktop app is up to date."
+    : "No Windows x64 installer has been released yet.";
   const releaseLink = (
     <button type="button" className="launcher-outline" onClick={() => openLink(update?.download ?? "/releases")}>
-      <Icon name={update ? "download" : "external"} />{update ? "Unduh installer" : "Lihat rilis di GitHub"}
+      <Icon name={update ? "download" : "external"} />{update ? "Download installer" : "View releases on GitHub"}
     </button>
   );
 
@@ -128,18 +148,18 @@ export default function Launcher({ onStart }: { onStart: () => void }) {
         <button type="button" className="launcher-sound-toggle" role="switch" aria-checked={playing}
                 disabled={failed} onClick={toggleMusic}>
           <Icon name="music" size={17} />
-          <span className="grow">Musik Latar</span>
+          <span className="grow">Background music</span>
           <span className="launcher-switch" aria-hidden="true" />
         </button>
         <div className="launcher-volume">
           <label className="launcher-volume-icon" htmlFor={id}>
-            <Icon name="volume" size={17} /><span>Volume musik</span>
+            <Icon name="volume" size={17} /><span>Music volume</span>
           </label>
           <input type="range" id={id} min={0} max={100} value={volume} disabled={failed}
                  onChange={(event) => changeVolume(event.currentTarget.valueAsNumber)} />
           <output htmlFor={id}>{volume}%</output>
         </div>
-        {failed && <p role="status">Musik tidak tersedia.</p>}
+        {failed && <p role="status">Music is unavailable.</p>}
       </div>
     );
   }
@@ -153,7 +173,7 @@ export default function Launcher({ onStart }: { onStart: () => void }) {
         {inTauri && <WindowControls />}
       </header>
       <div className="launcher-body">
-        <nav className="launcher-rail" aria-label="Menu launcher">
+        <nav className="launcher-rail" aria-label="Launcher menu">
           {tabs.map(({ title, icon }) => (
             <button key={title} className="launcher-tab" aria-current={tab === title ? "page" : undefined}
                     onClick={() => setTab(title)}>
@@ -172,48 +192,68 @@ export default function Launcher({ onStart }: { onStart: () => void }) {
           <div className="launcher-heading">
             <span className="launcher-mark"><Icon name="voice" size={47} /></span>
             <div>
-              <h1 id="launcher-title">{tab === "Beranda" ? "SilverFrame" : tab}</h1>
-              <p>{tab === "Beranda" ? "Panel kendali untuk narasi, timing, still, dan render video explainer."
-                : tab === "Pembaruan" ? "Periksa versi desktop yang tersedia." : "Atur musik latar launcher."}</p>
+              <h1 id="launcher-title">{tab === "Home" ? "SilverFrame" : tab}</h1>
+              <p>{tab === "Home" ? "Control panel for explainer video narration, timing, stills, and rendering."
+                : tab === "Updates" ? "Check which desktop version is available."
+                : "Set the launcher music and the daemon location."}</p>
             </div>
           </div>
-          {tab === "Beranda" && (
+          {tab === "Home" && (
             <div className="launcher-panels">
               <section className="launcher-panel launcher-run">
                 <div>
-                  <p>Versi desktop</p>
+                  <p>Desktop version</p>
                   <strong>v{version}</strong>
                 </div>
-                <button type="button" className="launcher-start" onClick={start}>
-                  <Icon name="play" size={22} />Jalankan SilverFrame
+                <button type="button" className="launcher-start" onClick={start} disabled={starting}>
+                  <Icon name="play" size={22} />{starting ? "Starting…" : "Run SilverFrame"}
                 </button>
               </section>
               <section className="launcher-panel launcher-releases">
-                <h2><Icon name="refresh" size={20} />Pembaruan</h2>
+                <h2><Icon name="refresh" size={20} />Updates</h2>
                 <p role="status">{releaseStatus}</p>
                 {releaseLink}
               </section>
             </div>
           )}
-          {tab === "Pembaruan" && (
+          {tab === "Updates" && (
             <section className="launcher-panel launcher-detail">
-              <h2>Versi desktop v{version}</h2>
+              <h2>Desktop version v{version}</h2>
               <div className="stack">
                 <p role="status">{releaseStatus}</p>
                 {releaseLink}
                 <button type="button" className="launcher-outline" onClick={release.reload} disabled={release.loading}>
-                  <Icon name="refresh" />Periksa ulang
+                  <Icon name="refresh" />Check again
                 </button>
               </div>
             </section>
           )}
-          {tab === "Pengaturan" && (
-            <section className="launcher-panel launcher-detail">
-              <h2>Burst the Gravity</h2>
-              {musicControls("settings-volume")}
-            </section>
+          {tab === "Settings" && (
+            <div className="launcher-settings">
+              <section className="launcher-panel launcher-detail">
+                <h2>Burst the Gravity</h2>
+                {musicControls("settings-volume")}
+              </section>
+              {inTauri && (
+                <section className="launcher-panel launcher-detail">
+                  <h2>Daemon</h2>
+                  <label className="launcher-field">
+                    <span>explainer-media.exe location</span>
+                    <input value={exePath} spellCheck={false} onChange={(event) => changeExePath(event.currentTarget.value)}
+                           placeholder="C:\path\to\.venv\Scripts\explainer-media.exe" />
+                  </label>
+                  <p>Run SilverFrame starts this file when the daemon is not running. Leave it empty to search PATH.</p>
+                </section>
+              )}
+            </div>
           )}
-          {linkError && <p className="launcher-link-error" role="alert">Tautan GitHub gagal dibuka.</p>}
+          {startError && (
+            <p className="launcher-link-error" role="alert">
+              The daemon did not start: {startError}.{" "}
+              {tab !== "Settings" && <button type="button" onClick={() => setTab("Settings")}>Open Settings</button>}
+            </p>
+          )}
+          {linkError && <p className="launcher-link-error" role="alert">Could not open the GitHub link.</p>}
         </main>
         <audio ref={audio} src={STATIC + "Burst_the_Gravity_loop_30s.wav"} loop preload="auto"
                onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={() => setFailed(true)} />

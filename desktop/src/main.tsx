@@ -5,8 +5,11 @@ import Launcher from "./Launcher";
 import "./styles.css";
 
 function Desktop() {
-  const [started, setStarted] = useState(false);
-  return started ? <App /> : <Launcher onStart={() => setStarted(true)} />;
+  // null while the launcher shows; otherwise whether pressing Run started a new daemon process.
+  const [run, setRun] = useState<{ spawned: boolean } | null>(null);
+  return run
+    ? <App spawned={run.spawned} onLauncher={() => setRun(null)} />
+    : <Launcher onStart={(spawned) => setRun({ spawned })} />;
 }
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(

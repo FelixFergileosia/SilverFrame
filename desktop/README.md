@@ -2,14 +2,18 @@
 
 SilverFrame adalah panel kendali Windows untuk daemon `explainer-media`. Agen seperti Claude, Codex, dan Grok memakai daemon lewat MCP untuk membuat video. SilverFrame menampilkan pengaturan dan aktivitas daemon.
 
+Tombol **Run SilverFrame** di launcher sekaligus menyalakan daemon (`explainer-media serve`) bila port 3196 belum menjawab; kalau daemon sudah hidup, tidak ada proses baru. Lokasi `explainer-media.exe` diatur di tab **Settings** launcher (kosong = cari di PATH).
+
+UI berbahasa Inggris.
+
 | Halaman | Isi |
 |---------|-----|
-| Ringkasan | Daemon hidup atau mati (dengan tombol Nyalakan), versi, folder data, worker render, hasil `doctor` |
-| Narasi | Penyedia suara Microsoft (edge-tts) atau ElevenLabs, API key dan kuota akun, pilihan dan contoh suara, model, kecepatan, pola privasi |
-| Agen | Apakah Claude Code, Codex, dan Grok sudah mendaftarkan MCP ini, dan snippet untuk mendaftarkannya. Hanya membaca, tidak mengubah konfigurasi agen |
-| Aktivitas | Job yang dijalankan agen, progresnya, error terakhir, dan tombol Batalkan |
+| Overview | Daemon hidup atau mati, versi, folder data, worker render, hasil `doctor` |
+| Narration | Penyedia suara Microsoft (edge-tts) atau ElevenLabs, API key dan kuota akun, pilihan dan contoh suara, model, kecepatan, pola privasi |
+| Agents | Apakah Claude Code, Codex, dan Grok sudah mendaftarkan MCP ini, dan snippet untuk mendaftarkannya. Hanya membaca, tidak mengubah konfigurasi agen |
+| Activity | Job yang dijalankan agen, progresnya, error terakhir, dan tombol Batalkan |
 
-Jendela frameless dengan tombol minimize, maximize/restore, dan tutup. Tutup menyembunyikan jendela ke tray, supaya notifikasi job gagal tetap muncul; keluar lewat menu ikon tray.
+Jendela frameless dengan tombol minimize, maximize/restore, dan tutup. Tutup menyembunyikan jendela ke tray, supaya notifikasi job gagal tetap muncul; keluar lewat menu **Quit** di ikon tray.
 
 ## Cara kerja
 

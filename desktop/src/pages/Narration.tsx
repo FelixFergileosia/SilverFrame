@@ -9,20 +9,20 @@ import Voices from "./Voices";
 type Values = Settings["values"];
 const RATES = ["-20%", "-10%", "-5%", "+0%", "+5%", "+10%", "+20%"];
 const tabs = [
-  { name: "Penyedia", icon: "server" },
-  { name: "Suara", icon: "voice" },
-  { name: "Model & gaya", icon: "style" },
-  { name: "Privasi", icon: "shield" },
+  { name: "Provider", icon: "server" },
+  { name: "Voice", icon: "voice" },
+  { name: "Model & style", icon: "style" },
+  { name: "Privacy", icon: "shield" },
 ] as const;
 
 const sliders = [
-  { key: "elevenlabs_stability", label: "Stabilitas", low: "Ekspresif", high: "Konsisten" },
-  { key: "elevenlabs_similarity", label: "Kemiripan", low: "Rendah", high: "Mirip suara asli" },
-  { key: "elevenlabs_style", label: "Gaya", low: "Netral", high: "Lebih ekspresif" },
+  { key: "elevenlabs_stability", label: "Stability", low: "Expressive", high: "Consistent" },
+  { key: "elevenlabs_similarity", label: "Similarity", low: "Low", high: "Close to the original voice" },
+  { key: "elevenlabs_style", label: "Style", low: "Neutral", high: "More expressive" },
 ];
 
 export default function Narration(props: { daemon: Daemon; onSaved: () => void }) {
-  const [tab, setTab] = useState<typeof tabs[number]["name"]>("Penyedia");
+  const [tab, setTab] = useState<typeof tabs[number]["name"]>("Provider");
   const online = props.daemon.state === "online";
   const loaded = useLoad(async () => {
     const [settings, providers] = await Promise.all([
@@ -38,7 +38,7 @@ export default function Narration(props: { daemon: Daemon; onSaved: () => void }
   const [newPattern, setNewPattern] = useState("");
 
   if (!loaded.data || loaded.error) {
-    return <StateView loading={loaded.loading} error={loaded.error} onRetry={loaded.reload} loadingText="Memuat pengaturan narasi..." />;
+    return <StateView loading={loaded.loading} error={loaded.error} onRetry={loaded.reload} loadingText="Loading narration settings..." />;
   }
 
   const { settings, providers } = loaded.data;
@@ -83,10 +83,10 @@ export default function Narration(props: { daemon: Daemon; onSaved: () => void }
   return (
     <div className="narration">
       <div className="row saved-provider">
-        <span className="badge ok">Tersimpan · {PROVIDER_NAME[String(values.tts_provider)]}</span>
-        <p className="help">Default untuk panggilan <code>narrate</code> berikutnya. Agen dapat menentukan penyedia sendiri.</p>
+        <span className="badge ok">Saved · {PROVIDER_NAME[String(values.tts_provider)]}</span>
+        <p className="help">Default for the next <code>narrate</code> calls. Agents can pick their own provider.</p>
       </div>
-      <div className="seg tabs" role="group" aria-label="Pengaturan narasi">
+      <div className="seg tabs" role="group" aria-label="Narration settings">
         {tabs.map(({ name, icon }) => (
           <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>
             <Icon name={icon} />{name}
@@ -94,11 +94,11 @@ export default function Narration(props: { daemon: Daemon; onSaved: () => void }
         ))}
       </div>
       <div className="tab-body" key={tab} inert={saving}>
-        {tab === "Penyedia" && (
+        {tab === "Provider" && (
           <div className="grid-2">
             <div className="stack providers">
-              <Card title="Penyedia default" note={locked.has("tts_provider") ? "Diatur variabel lingkungan" : "Pilih penyedia suara untuk narasi."}>
-                <div role="radiogroup" aria-label="Penyedia narasi" className="list">
+              <Card title="Default provider" note={locked.has("tts_provider") ? "Set by an environment variable" : "Choose the voice provider for narration."}>
+                <div role="radiogroup" aria-label="Narration provider" className="list">
                   {["edge", "elevenlabs"].map((id) => (
                     <button key={id} className="row choice" role="radio" aria-checked={draft.tts_provider === id}
                             disabled={locked.has("tts_provider") || (id === "elevenlabs" && !elevenReady)}
@@ -106,19 +106,19 @@ export default function Narration(props: { daemon: Daemon; onSaved: () => void }
                       <span className="radio" />
                       <span className="grow">
                         <strong>{PROVIDER_NAME[id]}</strong>
-                        <span className="help">{id === "edge" ? "Edge Read Aloud · gratis tanpa API key" : "Menggunakan kuota karakter"}</span>
+                        <span className="help">{id === "edge" ? "Edge Read Aloud · free, no API key" : "Uses character quota"}</span>
                       </span>
                       <span aria-hidden="true" className={id === "edge" ? "microsoft-logo" : "eleven-logo"} />
                     </button>
                   ))}
                 </div>
                 {!elevenReady && (eleven.key_set
-                  ? <button className="link setup" onClick={() => setTab("Suara")}>Pilih suara ElevenLabs terlebih dahulu →</button>
-                  : <p className="help setup">Simpan API key untuk mengaktifkan ElevenLabs.</p>)}
+                  ? <button className="link setup" onClick={() => setTab("Voice")}>Choose an ElevenLabs voice first →</button>
+                  : <p className="help setup">Save an API key to enable ElevenLabs.</p>)}
               </Card>
-              <Card title="Kecepatan bicara" note="Berlaku untuk kedua penyedia">
+              <Card title="Speaking rate" note="Applies to both providers">
                 <label className="field">
-                  <span>Laju narasi</span>
+                  <span>Narration rate</span>
                   <select className="input" value={String(draft.default_rate)} disabled={locked.has("default_rate")}
                           onChange={(e) => change({ default_rate: e.target.value })}>
                     {RATES.map((r) => <option key={r} value={r}>{r === "+0%" ? "Normal (0%)" : r}</option>)}
@@ -129,32 +129,32 @@ export default function Narration(props: { daemon: Daemon; onSaved: () => void }
             <AccountPanel provider={eleven} onChange={refreshProviders} />
           </div>
         )}
-        {tab === "Suara" && (
+        {tab === "Voice" && (
           <Voices microsoft={String(draft.default_voice)} elevenId={String(draft.elevenlabs_voice ?? "")}
                   elevenName={String(draft.elevenlabs_voice_name ?? "")} hasKey={!!eleven.key_set} locked={locked}
                   onMicrosoft={(voice) => change({ default_voice: voice })}
                   onEleven={(voice) => change({ elevenlabs_voice: voice.voice_id, elevenlabs_voice_name: voice.name })} />
         )}
-        {tab === "Model & gaya" && (eleven.key_set
+        {tab === "Model & style" && (eleven.key_set
           ? <ModelSettings draft={draft} locked={locked} change={change} />
-          : <Card title="Model dan karakter suara"><button className="link" onClick={() => setTab("Penyedia")}>Siapkan API key ElevenLabs di tab Penyedia →</button></Card>)}
-        {tab === "Privasi" && (
+          : <Card title="Model and voice character"><button className="link" onClick={() => setTab("Provider")}>Set up an ElevenLabs API key on the Provider tab →</button></Card>)}
+        {tab === "Privacy" && (
           <div className="stack">
-            <Card title="Kebijakan privasi bawaan" note="Secara default, kalimat yang cocok ditolak sebelum dikirim ke penyedia.">
+            <Card title="Built-in privacy rules" note="By default, matching sentences are rejected before they reach the provider.">
               <div className="grid-2 rules">
-                {["Host internal", "IP privat", "Alamat email", "Token / kredensial"].map((rule) => (
+                {["Internal hosts", "Private IPs", "Email addresses", "Tokens / credentials"].map((rule) => (
                   <div key={rule} className="row"><Icon name="shield" /><span className="grow">{rule}</span><Icon name="check" /></div>
                 ))}
               </div>
             </Card>
-            <Card title="Pola privasi tambahan" note={locked.has("block_patterns") ? "Diatur variabel lingkungan" : "Regex tambahan untuk memblokir informasi internal."}>
+            <Card title="Extra privacy patterns" note={locked.has("block_patterns") ? "Set by an environment variable" : "Extra regexes that block internal information."}>
               <div className="form">
-                {patterns.length === 0 && <p className="help">Belum ada pola tambahan.</p>}
+                {patterns.length === 0 && <p className="help">No extra patterns yet.</p>}
                 {patterns.map((pattern, index) => (
                   <div className="row pattern" key={index}>
                     <code className="grow">{pattern}</code>
                     <button className="btn quiet danger" disabled={locked.has("block_patterns")}
-                            onClick={() => change({ block_patterns: patterns.filter((_, i) => i !== index) })}>Hapus</button>
+                            onClick={() => change({ block_patterns: patterns.filter((_, i) => i !== index) })}>Remove</button>
                   </div>
                 ))}
                 <form className="row add-pattern" onSubmit={(e) => {
@@ -164,11 +164,11 @@ export default function Narration(props: { daemon: Daemon; onSaved: () => void }
                   setNewPattern("");
                 }}>
                   <label className="field grow">
-                    <span>Regex baru</span>
+                    <span>New regex</span>
                     <input className="input mono" value={newPattern} onChange={(e) => setNewPattern(e.target.value)}
-                           placeholder="(?i)\bnama-proyek-internal\b" disabled={locked.has("block_patterns")} />
+                           placeholder="(?i)\binternal-project-name\b" disabled={locked.has("block_patterns")} />
                   </label>
-                  <button className="btn" disabled={!newPattern.trim() || locked.has("block_patterns")}>Tambah pola</button>
+                  <button className="btn" disabled={!newPattern.trim() || locked.has("block_patterns")}>Add pattern</button>
                 </form>
               </div>
             </Card>
@@ -177,14 +177,14 @@ export default function Narration(props: { daemon: Daemon; onSaved: () => void }
       </div>
       <div className="row save-bar">
         <div className="grow" aria-live="polite">
-          <strong>{dirty.length ? dirty.length + " perubahan belum disimpan" : "Semua perubahan tersimpan"}</strong>
-          {saveError || missingVoice ? <p role="alert">{saveError || "Lengkapi API key dan suara ElevenLabs atau pilih Microsoft."}</p> : (
-            <p className="help">{saved ? "Berlaku untuk narasi berikutnya." : locked.size ? "Kontrol terkunci diatur oleh variabel lingkungan." : "Pengaturan berlaku untuk narasi berikutnya."}</p>
+          <strong>{dirty.length ? dirty.length + (dirty.length === 1 ? " unsaved change" : " unsaved changes") : "All changes saved"}</strong>
+          {saveError || missingVoice ? <p role="alert">{saveError || "Add an ElevenLabs API key and voice, or choose Microsoft."}</p> : (
+            <p className="help">{saved ? "Applies to the next narration." : locked.size ? "Locked controls are set by environment variables." : "Settings apply to the next narration."}</p>
           )}
         </div>
-        <button className="btn" onClick={() => { setChanges({}); setSaveError(""); }} disabled={saving || !dirty.length}>Batalkan</button>
+        <button className="btn" onClick={() => { setChanges({}); setSaveError(""); }} disabled={saving || !dirty.length}>Discard</button>
         <button className="btn primary" onClick={save} disabled={saving || !dirty.length || missingVoice}>
-          <Icon name="check" />{saving ? "Menyimpan..." : "Simpan perubahan"}
+          <Icon name="check" />{saving ? "Saving..." : "Save changes"}
         </button>
       </div>
     </div>
@@ -195,8 +195,8 @@ function ModelSettings({ draft, locked, change }: { draft: Values; locked: Set<s
   const models = useLoad(() => api.get<{ models: Model[] }>("/api/providers/elevenlabs/models"));
   const choices = models.data?.models ?? [];
   return (
-    <Card title="Model dan karakter suara" note="Pengaturan ElevenLabs untuk narasi berikutnya.">
-      <StateView loading={models.loading} error={models.error} loadingText="Memuat model…" onRetry={models.reload}>
+    <Card title="Model and voice character" note="ElevenLabs settings for the next narration.">
+      <StateView loading={models.loading} error={models.error} loadingText="Loading models…" onRetry={models.reload}>
         <div className="form">
           <div className="grid-2">
             <label className="field">
@@ -209,12 +209,12 @@ function ModelSettings({ draft, locked, change }: { draft: Values; locked: Set<s
               </select>
             </label>
             <label className="field">
-              <span>Bahasa narasi</span>
+              <span>Narration language</span>
               <select className="input" value={String(draft.elevenlabs_language ?? "")} disabled={locked.has("elevenlabs_language")}
                       onChange={(e) => change({ elevenlabs_language: e.target.value })}>
-                <option value="">Otomatis dari teks</option>
-                <option value="en">Inggris (en)</option>
-                <option value="id">Indonesia (id)</option>
+                <option value="">Detect from text</option>
+                <option value="en">English (en)</option>
+                <option value="id">Indonesian (id)</option>
               </select>
             </label>
           </div>

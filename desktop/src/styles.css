@@ -149,8 +149,8 @@ progress.high::-webkit-progress-value { background: var(--amber); }
 .problem svg, .excerpt { color: var(--amber); }
 .problem:hover, .job-name:hover strong { color: var(--accent); }
 
-/* Narasi keeps the actions visible while scrolling settings. */
-.narasi { display: flex; flex-direction: column; overflow: hidden; }
+/* Narration keeps the actions visible while scrolling settings. */
+.page-narration { display: flex; flex-direction: column; overflow: hidden; }
 .narration { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; flex: 1; }
 .saved-provider { justify-content: space-between; }
 .tabs button { min-height: 34px; font-size: 13px; }
@@ -249,10 +249,10 @@ dialog .job-progress strong { font: 700 25px "Segoe UI", sans-serif; }
 }
 
 @media (max-height: 710px) {
-  .narasi .page-title p, .providers .card-head .help { display: none; }
+  .page-narration .page-title p, .providers .card-head .help { display: none; }
   .providers .card:first-child .card-head .help { display: block; }
-  .narasi .page-title { margin-bottom: 10px; }
-  .narasi h1 { margin-bottom: 0; }
+  .page-narration .page-title { margin-bottom: 10px; }
+  .page-narration h1 { margin-bottom: 0; }
   .providers .field { display: flex; gap: 10px; align-items: center; }
   .providers .field select { width: auto; flex: 1; }
   .slider { gap: 4px; }

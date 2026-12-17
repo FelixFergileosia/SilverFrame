@@ -51,10 +51,10 @@ export default function AccountPanel(props: { provider: Provider; onChange: () =
 
   const stored = props.provider.key_set && !replacing;
   return (
-    <Card title="Akun ElevenLabs" note="Kredensial dan pemakaian karakter"
+    <Card title="ElevenLabs account" note="Credentials and character usage"
           tools={stored && !fromEnv && <>
-            <button className="btn" onClick={() => { setError(null); setReplacing(true); }} disabled={busy}>Ganti</button>
-            <button className="btn quiet danger" onClick={remove} disabled={busy}>Hapus</button>
+            <button className="btn" onClick={() => { setError(null); setReplacing(true); }} disabled={busy}>Replace</button>
+            <button className="btn quiet danger" onClick={remove} disabled={busy}>Remove</button>
           </>}>
       <div className="stack">
         {stored ? (
@@ -62,29 +62,29 @@ export default function AccountPanel(props: { provider: Provider; onChange: () =
             <Icon name="lock" />
             <div className="grow">
               <code>{props.provider.key_hint || "••••"}</code>
-              <p className="help">{fromEnv ? "Dari variabel lingkungan ELEVENLABS_API_KEY." : "Windows Credential Manager"}</p>
+              <p className="help">{fromEnv ? "From the ELEVENLABS_API_KEY environment variable." : "Windows Credential Manager"}</p>
             </div>
-            <span className="badge ok">Key tersedia</span>
+            <span className="badge ok">Key stored</span>
           </div>
         ) : (
           <div className="form">
             <label className="field">
-              <span>API key ElevenLabs</span>
+              <span>ElevenLabs API key</span>
               <input className="input mono" type="password" autoComplete="off" value={value} disabled={busy}
                      onChange={(e) => setValue(e.target.value)} placeholder="sk_..." />
             </label>
             <div className="row wrap">
               <button className="btn primary" onClick={save} disabled={busy || value.trim().length < 20}>
-                {busy ? "Memeriksa key..." : "Periksa dan simpan"}
+                {busy ? "Checking key..." : "Check and save"}
               </button>
               {replacing && <button className="btn" disabled={busy} onClick={() => {
                 setReplacing(false);
                 setValue("");
                 setError(null);
-              }}>Batal</button>}
-              <button className="link" onClick={() => openExternal(KEY_PAGE)}>Buat key di elevenlabs.io</button>
+              }}>Cancel</button>}
+              <button className="link" onClick={() => openExternal(KEY_PAGE)}>Create a key at elevenlabs.io</button>
             </div>
-            <p className="help">Key diperiksa ke ElevenLabs dan langsung disimpan di Windows Credential Manager.</p>
+            <p className="help">The key is checked with ElevenLabs and saved straight to Windows Credential Manager.</p>
           </div>
         )}
         {error && <Notice tone="error">{error}</Notice>}
@@ -96,10 +96,10 @@ export default function AccountPanel(props: { provider: Provider; onChange: () =
 
 function AccountLine() {
   const account = useLoad(() => api.get<Account>("/api/providers/elevenlabs/account"));
-  if (account.loading) return <p className="help">Memuat info akun…</p>;
+  if (account.loading) return <p className="help">Loading account info…</p>;
   if (account.error || !account.data) return (
     <Notice tone="warn">
-      Info akun tidak tersedia. {account.error?.message} <button className="link" onClick={account.reload}>Coba lagi</button>
+      Account info is unavailable. {account.error?.message} <button className="link" onClick={account.reload}>Try again</button>
     </Notice>
   );
   const a = account.data;
@@ -107,19 +107,19 @@ function AccountLine() {
   return (
     <div className="form">
       <div className="row">
-        <strong>{a.tier ?? "Paket"}</strong>
+        <strong>{a.tier ?? "Plan"}</strong>
         {a.status && <span className="badge">{a.status}</span>}
         <span className="grow" />
-        <button className="link" onClick={account.reload}><Icon name="refresh" /> Muat ulang</button>
+        <button className="link" onClick={account.reload}><Icon name="refresh" /> Reload</button>
       </div>
       <div className="help">
         <strong className="amount">{a.character_count == null ? "—" : number.format(a.character_count)}</strong>
-        {" / "}{a.character_limit == null ? "—" : number.format(a.character_limit)} karakter
+        {" / "}{a.character_limit == null ? "—" : number.format(a.character_limit)} characters
       </div>
-      {share !== null && <progress className={share > 0.85 ? "high" : ""} aria-label="Pemakaian kuota" value={share} max={1} />}
+      {share !== null && <progress className={share > 0.85 ? "high" : ""} aria-label="Quota usage" value={share} max={1} />}
       <div className="row help">
-        <span className="grow">{share !== null && (share * 100).toFixed(1) + "% digunakan"}</span>
-        {a.next_reset && "Reset " + new Date(a.next_reset).toLocaleDateString("id-ID", { day: "numeric", month: "short" })}
+        <span className="grow">{share !== null && (share * 100).toFixed(1) + "% used"}</span>
+        {a.next_reset && "Resets " + new Date(a.next_reset).toLocaleDateString("en-US", { day: "numeric", month: "short" })}
       </div>
     </div>
   );

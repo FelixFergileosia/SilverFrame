@@ -1,75 +1,45 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { api, inTauri, MCP_URL, type Agent, type Doctor, type Job, type Settings } from "../api";
 import type { Daemon, PageId } from "../App";
-import { Card, CopyBlock, CopyButton, Notice, StateView, uptime, useLoad } from "../ui";
+import { Card, CopyBlock, CopyButton, Notice, uptime, StateView, useLoad } from "../ui";
 import { Icon } from "../icons";
 import { ACTIVE, PROBLEM, STATE_WORD, TOOL_WORD, filmName } from "../jobs";
 
 let doctorOnce: Doctor | null = null; // one environment check per app session; it starts Chromium
 
-function Offline(props: { reason: string; onStarted: () => void }) {
-  const [path, setPath] = useState(() => {
-    try {
-      return localStorage.getItem("daemonPath") ?? "";
-    } catch {
-      return "";
-    }
-  });
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone?: "error"; text: string } | null>(null);
-
-  async function start() {
-    setBusy(true);
-    setMessage(null);
-    try {
-      localStorage.setItem("daemonPath", path);
-    } catch {
-      /* the path is a convenience; starting still works without storing it */
-    }
-    try {
-      const result = await invoke<string>("start_daemon", { path: path || null });
-      setMessage({ text: `${result}. Menunggu daemon menjawab...` });
-      window.setTimeout(props.onStarted, 2500);
-    } catch (err) {
-      setMessage({ tone: "error", text: String(err) });
-    } finally {
-      setBusy(false);
-    }
-  }
-
+/** The launcher's Run button starts the daemon; this card explains why it is still not answering. */
+function Offline(props: { reason: string; onRetry: () => void; onLauncher: () => void }) {
   return (
-    <div>
-      <Card title="Pemulihan koneksi" note="Jalankan executable lokal untuk mengaktifkan service.">
-        {inTauri ? (
-          <div className="form">
-            <label className="field">
-              <span>Lokasi explainer-media.exe (opsional)</span>
-              <input className="input mono" value={path} onChange={(e) => setPath(e.target.value)}
-                     placeholder="C:\path\to\.venv\Scripts\explainer-media.exe" />
-            </label>
-            <p className="help">Kosongkan untuk mencari executable di PATH.</p>
-            <div className="row">
-              <button className="btn primary" onClick={start} disabled={busy}>
-                <Icon name="start" />{busy ? "Menyalakan..." : "Nyalakan daemon"}
-              </button>
-              <button className="btn" onClick={props.onStarted}><Icon name="refresh" />Periksa koneksi</button>
-            </div>
-            {message && <Notice tone={message.tone}>{message.text}</Notice>}
+    <Card title="Daemon unavailable" note="SilverFrame starts the daemon when you press Run SilverFrame in the launcher.">
+      {inTauri ? (
+        <div className="form">
+          <p className="help">
+            If the daemon stopped or failed while starting, go back to the launcher and press Run SilverFrame again.
+            Startup errors are written to <span className="mono">daemon.err.log</span> in the explainer-media data folder.
+          </p>
+          <div className="row">
+            <button className="btn" onClick={props.onRetry}><Icon name="refresh" />Check connection</button>
+            <button className="btn" onClick={props.onLauncher}><Icon name="home" />Back to launcher</button>
           </div>
-        ) : (
-          <div className="form">
-            <p className="help">Jalankan perintah ini di terminal:</p>
-            <CopyBlock label="Perintah menyalakan daemon" text="explainer-media serve" action="Salin perintah" />
-          </div>
-        )}
-        <p className="help" style={{ marginTop: 10 }}>Detail: <span className="mono">{props.reason}</span></p>
-      </Card>
-    </div>
+        </div>
+      ) : (
+        <div className="form">
+          <p className="help">Run this command in a terminal:</p>
+          <CopyBlock label="Command that starts the daemon" text="explainer-media serve" action="Copy command" />
+        </div>
+      )}
+      <p className="help" style={{ marginTop: 10 }}>Details: <span className="mono">{props.reason}</span></p>
+    </Card>
   );
 }
 
-export default function Overview(props: { daemon: Daemon; jobs: Job[]; go: (page: PageId, problems?: boolean, jobId?: string) => void; onStarted: () => void }) {
+export default function Overview(props: {
+  daemon: Daemon;
+  jobs: Job[];
+  go: (page: PageId, problems?: boolean, jobId?: string) => void;
+  onRetry: () => void;
+  onLauncher: () => void;
+}) {
   const online = props.daemon.state === "online";
   const summary = useLoad(async () => {
     if (!online) return null;
@@ -116,10 +86,6 @@ export default function Overview(props: { daemon: Daemon; jobs: Job[]; go: (page
     }
   }
 
-  if (props.daemon.state === "checking") {
-    return <StateView loading loadingText="Menghubungi daemon lokal…" />;
-  }
-
   const status = props.daemon.state === "online" ? props.daemon.status : null;
   const settings = summary.data?.settings;
   const agents = summary.data?.agents ?? [];
@@ -128,14 +94,14 @@ export default function Overview(props: { daemon: Daemon; jobs: Job[]; go: (page
   const problems = props.jobs.filter((job) => PROBLEM.has(job.state));
   const eleven = settings?.values.tts_provider === "elevenlabs";
   const voice = eleven
-    ? settings?.values.elevenlabs_voice_name || settings?.values.elevenlabs_voice || "Pilih suara"
+    ? settings?.values.elevenlabs_voice_name || settings?.values.elevenlabs_voice || "Choose a voice"
     : String(settings?.values.default_voice ?? "").split("-").slice(2).join("-");
   const locked = settings?.locked.includes("render_workers");
   const ready = doctor?.checks.filter((check) => check.status === "ok").length;
   const shortcuts = [
-    { page: "narasi", title: "Narasi aktif", icon: "voice", value: eleven ? "ElevenLabs" : "Microsoft", detail: voice },
-    { page: "agen", title: "Agen terdaftar", icon: "link", value: connected + " / " + agents.length, detail: "Konfigurasi MCP sesuai" },
-    { page: "aktivitas", title: "Job aktif", icon: "film", value: active.length, detail: problems.length + " job perlu perhatian" },
+    { page: "narration", title: "Active narration", icon: "voice", value: eleven ? "ElevenLabs" : "Microsoft", detail: voice },
+    { page: "agents", title: "Registered agents", icon: "link", value: connected + " / " + agents.length, detail: "MCP configuration matches" },
+    { page: "activity", title: "Active jobs", icon: "film", value: active.length, detail: problems.length + (problems.length === 1 ? " job needs" : " jobs need") + " attention" },
   ] as const;
 
   return (
@@ -144,23 +110,23 @@ export default function Overview(props: { daemon: Daemon; jobs: Job[]; go: (page
         <div className="row">
           <span className="server-icon"><Icon name="server" size={24} /></span>
           <div>
-            <div className="eyebrow">Daemon lokal</div>
-            <h2>{online ? "Daemon berjalan" : "Daemon offline"}</h2>
-            <p>{online ? "Service siap menerima permintaan dari agen melalui MCP." : "Service belum siap menerima permintaan narasi atau render."}</p>
+            <div className="eyebrow">Local daemon</div>
+            <h2>{online ? "Daemon running" : "Daemon offline"}</h2>
+            <p>{online ? "The service is ready for agent requests over MCP." : "The service cannot take narration or render requests yet."}</p>
           </div>
         </div>
         <div className="facts">
           <div>
-            <h3>Endpoint MCP</h3>
+            <h3>MCP endpoint</h3>
             <div className="row"><code>{MCP_URL}</code><CopyButton text={MCP_URL} /></div>
           </div>
-          <div><h3>Versi</h3><strong>{status ? "v" + status.version : "—"}</strong></div>
-          <div><h3>Waktu aktif</h3><strong>{status ? uptime(status.uptime_secs) : "—"}</strong></div>
+          <div><h3>Version</h3><strong>{status ? "v" + status.version : "—"}</strong></div>
+          <div><h3>Uptime</h3><strong>{status ? uptime(status.uptime_secs) : "—"}</strong></div>
         </div>
       </section>
-      {props.daemon.state === "offline" && <Offline reason={props.daemon.reason} onStarted={props.onStarted} />}
+      {props.daemon.state === "offline" && <Offline reason={props.daemon.reason} onRetry={props.onRetry} onLauncher={props.onLauncher} />}
       {status && <>
-        <StateView loading={summary.loading} error={summary.error} onRetry={summary.reload} loadingText="Memuat pengaturan…">
+        <StateView loading={summary.loading} error={summary.error} onRetry={summary.reload} loadingText="Loading settings…">
           <div className="three shortcuts">
             {shortcuts.map((item) => (
               <button key={item.page} onClick={() => props.go(item.page)}>
@@ -172,25 +138,25 @@ export default function Overview(props: { daemon: Daemon; jobs: Job[]; go: (page
           </div>
         </StateView>
         <div className="overview-grid">
-          <Card title="Pemeriksaan lingkungan" note="Doctor · dependensi dan kesiapan render"
+          <Card title="Environment check" note="Doctor · dependencies and render readiness"
                 tools={<button className="btn" onClick={runDoctor} disabled={checking}>
-                  <Icon name="refresh" />{checking ? "Memeriksa…" : "Periksa ulang"}
+                  <Icon name="refresh" />{checking ? "Checking…" : "Check again"}
                 </button>}>
-            {doctorError && <Notice tone="error">Pemeriksaan gagal. {doctorError}</Notice>}
+            {doctorError && <Notice tone="error">The check failed. {doctorError}</Notice>}
             {doctor && !doctorError && <>
               <span className={doctor.checks.length === ready ? "badge ok" : "badge warn"}>
-                {ready} / {doctor.checks.length} siap
+                {ready} / {doctor.checks.length} ready
               </span>
               <div className="checks">
                 {doctor.checks.map((check) => (
                   <div className="check-row" key={check.name}>
                     <span className={"badge " + check.status}>
-                      {check.status === "ok" ? "OK" : check.status === "warn" ? "Cek" : "Gagal"}
+                      {check.status === "ok" ? "OK" : check.status === "warn" ? "Check" : "Failed"}
                     </span>
                     <strong>{check.name}</strong>
                     <div>
                       <div className="mono truncate" title={check.detail}>{check.detail}</div>
-                      {check.fix && <p className="help">Perbaikan · {check.fix}</p>}
+                      {check.fix && <p className="help">Fix · {check.fix}</p>}
                     </div>
                   </div>
                 ))}
@@ -198,10 +164,10 @@ export default function Overview(props: { daemon: Daemon; jobs: Job[]; go: (page
             </>}
           </Card>
           <div className="stack">
-            <Card title="Perlu perhatian" tools={<button className="link" onClick={() => props.go("aktivitas", true)}>Lihat semua →</button>}>
-              {!problems.length && <p>Tidak ada job bermasalah.</p>}
+            <Card title="Needs attention" tools={<button className="link" onClick={() => props.go("activity", true)}>View all →</button>}>
+              {!problems.length && <p>No jobs have problems.</p>}
               {problems.slice(0, 3).map((job) => (
-                <button className="row problem" key={job.job_id} onClick={() => props.go("aktivitas", true, job.job_id)}>
+                <button className="row problem" key={job.job_id} onClick={() => props.go("activity", true, job.job_id)}>
                   <Icon name="warning" />
                   <span className="grow">
                     <strong className="truncate">{filmName(job)}</strong>
@@ -211,18 +177,18 @@ export default function Overview(props: { daemon: Daemon; jobs: Job[]; go: (page
                 </button>
               ))}
             </Card>
-            <Card title="Konfigurasi runtime">
+            <Card title="Runtime configuration">
               <div className="form">
-                <h3>Worker render</h3>
-                <div className="seg" role="group" aria-label="Jumlah worker render">
+                <h3>Render workers</h3>
+                <div className="seg" role="group" aria-label="Number of render workers">
                   {[1, 2, 3, 4].map((n) => (
                     <button key={n} aria-pressed={Number(settings?.values.render_workers) === n}
                             disabled={workersBusy || locked || !settings} onClick={() => setWorkers(n)}>{n}</button>
                   ))}
                 </div>
-                <p className="help">{locked ? "Diatur variabel lingkungan" : "Langsung diterapkan. Lebih banyak worker memakai lebih banyak CPU."}</p>
+                <p className="help">{locked ? "Set by an environment variable" : "Applies immediately. More workers use more CPU."}</p>
                 {workerError && <Notice tone="error">{workerError}</Notice>}
-                <h3>Folder data</h3>
+                <h3>Data folder</h3>
                 <code>{status.data_dir}</code>
               </div>
             </Card>

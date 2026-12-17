@@ -2,14 +2,18 @@
 //! reads its API token, starts it when it is down, and keeps the window in the tray.
 
 use std::fs::OpenOptions;
+use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WindowEvent};
 
 const EXE: &str = if cfg!(windows) { "explainer-media.exe" } else { "explainer-media" };
+/// The UI talks to the same address (DAEMON in src/api.ts).
+const DAEMON_PORT: u16 = 3196;
 
 /// Same rule as the daemon: EXPLAINER_MEDIA_DATA, else %LOCALAPPDATA%\explainer-media.
 fn data_dir() -> PathBuf {
@@ -38,13 +42,23 @@ fn find_on_path() -> Option<PathBuf> {
     })
 }
 
-/// Starts `explainer-media serve` detached from this window, with its output in the data folder.
+fn daemon_listening() -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], DAEMON_PORT));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(400)).is_ok()
+}
+
+/// Starts `explainer-media serve` detached from this window, with its output in the data folder,
+/// unless something already listens on the daemon port. Returns whether a new process was started.
 /// Only an executable named explainer-media is accepted, so the UI cannot be used to run anything else.
+/// Async so the port probe does not block the window's thread.
 #[tauri::command]
-fn start_daemon(path: Option<String>) -> Result<String, String> {
+async fn start_daemon(path: Option<String>) -> Result<bool, String> {
+    if daemon_listening() {
+        return Ok(false);
+    }
     let exe = match path.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) {
         Some(given) => PathBuf::from(given),
-        None => find_on_path().ok_or_else(|| format!("{EXE} is not on PATH; set its full path in Settings"))?,
+        None => find_on_path().ok_or_else(|| format!("{EXE} is not on PATH; set its full path in the launcher's Settings"))?,
     };
     let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
     if name != EXE {
@@ -75,8 +89,8 @@ fn start_daemon(path: Option<String>) -> Result<String, String> {
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
-    let child = command.spawn().map_err(|err| format!("could not start {}: {err}", exe.display()))?;
-    Ok(format!("started {} (pid {})", exe.display(), child.id()))
+    command.spawn().map_err(|err| format!("could not start {}: {err}", exe.display()))?;
+    Ok(true)
 }
 
 fn show_main(app: &AppHandle) {
@@ -95,8 +109,8 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![daemon_token, start_daemon])
         .setup(|app| {
-            let open = MenuItem::with_id(app, "open", "Buka SilverFrame", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", "Open SilverFrame", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
             let mut tray = TrayIconBuilder::with_id("main")
                 .tooltip("SilverFrame")
@@ -119,7 +133,7 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing hides to the tray so job notifications keep arriving; "Keluar" in the tray quits.
+            // Closing hides to the tray so job notifications keep arriving; "Quit" in the tray quits.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();

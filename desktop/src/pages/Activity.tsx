@@ -6,19 +6,19 @@ import { ACTIVE, PROBLEM, STATE_WORD, TOOL_WORD, filmName } from "../jobs";
 import { Card, Drawer, Notice, since, StateView } from "../ui";
 
 const filters = [
-  { id: "semua", label: "Semua", icon: "queue" },
-  { id: "berjalan", label: "Berjalan", icon: "clock" },
-  { id: "masalah", label: "Bermasalah", icon: "warning" },
+  { id: "all", label: "All", icon: "queue" },
+  { id: "running", label: "Running", icon: "clock" },
+  { id: "problems", label: "Problems", icon: "warning" },
 ] as const;
 
 function JobProgress({ job }: { job: Job }) {
   const { n, total } = job.progress;
   return total > 0 ? (
     <div className="job-progress">
-      <progress value={n} max={total} aria-label="Progres pekerjaan" />
+      <progress value={n} max={total} aria-label="Job progress" />
       <span className="mono"><strong>{n}</strong> / {total}</span>
     </div>
-  ) : <span className="help">Belum tersedia</span>;
+  ) : <span className="help">Not available yet</span>;
 }
 
 export default function Activity(props: {
@@ -29,18 +29,18 @@ export default function Activity(props: {
 }) {
   const [selectedId, select] = useState(props.initial.jobId);
   const [refreshing, setRefreshing] = useState(false);
-  const [filter, setFilter] = useState<typeof filters[number]["id"]>(props.initial.problems ? "masalah" : "semua");
+  const [filter, setFilter] = useState<typeof filters[number]["id"]>(props.initial.problems ? "problems" : "all");
   const { jobs } = props;
   const selected = jobs.find((job) => job.job_id === selectedId);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const counts = {
-    semua: jobs.length,
-    berjalan: jobs.filter((j) => ACTIVE.has(j.state)).length,
-    masalah: jobs.filter((j) => PROBLEM.has(j.state)).length,
+    all: jobs.length,
+    running: jobs.filter((j) => ACTIVE.has(j.state)).length,
+    problems: jobs.filter((j) => PROBLEM.has(j.state)).length,
   };
   const shown = jobs
-    .filter((j) => filter === "semua" || (filter === "berjalan" ? ACTIVE.has(j.state) : PROBLEM.has(j.state)))
+    .filter((j) => filter === "all" || (filter === "running" ? ACTIVE.has(j.state) : PROBLEM.has(j.state)))
     .sort((a, b) => Number(ACTIVE.has(b.state)) - Number(ACTIVE.has(a.state)));
 
   async function cancel(job: Job) {
@@ -57,20 +57,20 @@ export default function Activity(props: {
   }
 
   if (props.daemon.state !== "online") {
-    return <StateView loading={props.daemon.state === "checking"} loadingText="Menghubungi daemon..."
+    return <StateView loading={props.daemon.state === "checking"} loadingText="Contacting the daemon..."
                       error={props.daemon.state === "offline" ? new Error(props.daemon.reason) : null} onRetry={props.onChange} />;
   }
 
   const empty = {
-    semua: ["Belum ada job", "Job muncul di sini saat agen memanggil narrate, stills, check_layout, atau render."],
-    berjalan: ["Tidak ada job berjalan", "Narasi dan gambar punya antrean terpisah; job baru langsung muncul di sini."],
-    masalah: ["Tidak ada job bermasalah", "Job gagal, belum lengkap, atau macet akan muncul di sini beserta pesan errornya."],
+    all: ["No jobs yet", "Jobs show up here when an agent calls narrate, stills, check_layout, or render."],
+    running: ["No running jobs", "Narration and images have separate queues; new jobs show up here right away."],
+    problems: ["No jobs with problems", "Failed, incomplete, or stalled jobs show up here with their error message."],
   }[filter];
 
-  const failure = error && <Notice tone="error"><strong>Gagal membatalkan.</strong> {error}</Notice>;
+  const failure = error && <Notice tone="error"><strong>Could not cancel.</strong> {error}</Notice>;
   return (
     <div className="stack">
-      <div className="three filters" role="group" aria-label="Saring job">
+      <div className="three filters" role="group" aria-label="Filter jobs">
         {filters.map(({ id, label, icon }) => (
           <button key={id} className="row" aria-pressed={filter === id} onClick={() => setFilter(id)}>
             <Icon name={icon} /><strong className="grow">{counts[id]}</strong>{label}
@@ -78,14 +78,14 @@ export default function Activity(props: {
         ))}
       </div>
       {!selected && failure}
-      <Card title="Pekerjaan terbaru" note="Maksimal 50 job · diperbarui tiap 3 detik"
+      <Card title="Recent jobs" note="Up to 50 jobs · refreshed every 3 seconds"
             tools={<button className="btn" disabled={refreshing} onClick={async () => {
               setRefreshing(true);
               try { await props.onChange(); } finally { setRefreshing(false); }
-            }}><Icon name="refresh" />{refreshing ? "Memuat…" : "Muat ulang"}</button>}>
+            }}><Icon name="refresh" />{refreshing ? "Loading…" : "Reload"}</button>}>
         <StateView loadingText="" empty={!shown.length} emptyTitle={empty[0]} emptyText={empty[1]}>
           <table>
-            <thead><tr><th>Folder film / Job</th><th>Status</th><th>Progres</th><th>Diperbarui</th><th>Aksi</th></tr></thead>
+            <thead><tr><th>Film folder / Job</th><th>Status</th><th>Progress</th><th>Updated</th><th>Action</th></tr></thead>
             <tbody>
               {shown.map((job) => (
                 <tr key={job.job_id}>
@@ -101,7 +101,7 @@ export default function Activity(props: {
                   <td className="help">{since(job.updated_at ?? job.last_progress_at)}</td>
                   <td>{ACTIVE.has(job.state) ? (
                     <button className="btn" disabled={!!busy} onClick={() => cancel(job)}>
-                      {busy === job.job_id ? "Menunggu…" : "Batalkan"}
+                      {busy === job.job_id ? "Waiting…" : "Cancel"}
                     </button>
                   ) : "—"}</td>
                 </tr>
@@ -111,17 +111,17 @@ export default function Activity(props: {
         </StateView>
       </Card>
       {selected && (
-        <Drawer label={"Detail job · #" + selected.job_id.slice(0, 10)} title={filmName(selected)} onClose={() => { select(undefined); setError(null); }}>
+        <Drawer label={"Job details · #" + selected.job_id.slice(0, 10)} title={filmName(selected)} onClose={() => { select(undefined); setError(null); }}>
           <span className={"badge " + selected.state}>{STATE_WORD[selected.state]}</span>
           <p>{TOOL_WORD[selected.tool] ?? selected.tool} · {since(selected.updated_at ?? selected.last_progress_at)}</p>
           <pre>{selected.work_dir || selected.job_id}</pre>
-          <h2>Progres pekerjaan</h2>
+          <h2>Job progress</h2>
           <JobProgress job={selected} />
           {selected.last_error && selected.state !== "succeeded" && <Notice tone="error">{selected.last_error}</Notice>}
           {failure}
           {ACTIVE.has(selected.state) && (
             <button className="btn danger" disabled={!!busy} onClick={() => cancel(selected)}>
-              {busy ? "Membatalkan…" : "Batalkan job"}
+              {busy ? "Cancelling…" : "Cancel job"}
             </button>
           )}
         </Drawer>

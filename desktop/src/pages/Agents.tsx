@@ -6,26 +6,26 @@ import { Icon } from "../icons";
 
 function problemText(agent: Agent): string {
   if (agent.problem_kind === "url_mismatch") {
-    return `Terdaftar ke ${agent.url}, padahal daemon mendengarkan di ${MCP_URL}.`;
+    return `Registered to ${agent.url}, but the daemon listens on ${MCP_URL}.`;
   }
-  if (agent.problem_kind === "disabled") return "Terdaftar, tapi dinonaktifkan (enabled = false).";
-  return `File konfigurasi tidak bisa dibaca: ${agent.problem ?? ""}`;
+  if (agent.problem_kind === "disabled") return "Registered, but disabled (enabled = false).";
+  return `The configuration file cannot be read: ${agent.problem ?? ""}`;
 }
 
 function howText(agent: Agent): string {
   if (agent.kind === "command") {
     return agent.registered
-      ? "Daftarkan ulang dengan perintah ini di terminal:"
-      : "Jalankan perintah ini di terminal (berlaku untuk semua project):";
+      ? "Register it again with this terminal command:"
+      : "Run this command in a terminal (applies to every project):";
   }
-  return agent.registered ? "Ganti blok explainer-media yang ada dengan blok ini:" : "Tambahkan blok ini ke file konfigurasinya:";
+  return agent.registered ? "Replace the existing explainer-media block with this one:" : "Add this block to its configuration file:";
 }
 
 function verdict(agent: Agent): { word: string; tone: "ok" | "warn" | "fail" } {
-  if (!agent.installed) return { word: "Tidak terpasang", tone: "warn" };
-  if (agent.problem) return { word: "Perlu diperbaiki", tone: "warn" };
-  if (!agent.registered) return { word: "Belum terhubung", tone: "fail" };
-  return { word: "Terhubung", tone: "ok" };
+  if (!agent.installed) return { word: "Not installed", tone: "warn" };
+  if (agent.problem) return { word: "Needs a fix", tone: "warn" };
+  if (!agent.registered) return { word: "Not connected", tone: "fail" };
+  return { word: "Connected", tone: "ok" };
 }
 
 export default function Agents(props: { daemon: Daemon }) {
@@ -43,22 +43,22 @@ export default function Agents(props: { daemon: Daemon }) {
         <div className="grow">
           {agents.data && !agents.error && (
             <span className={"badge " + (connected === list.length && connected ? "ok" : "warn")}>
-              {connected} dari {list.length} terhubung
+              {connected} of {list.length} connected
             </span>
           )}
-          <p className="help">Panel hanya membaca konfigurasi lokal agen.</p>
+          <p className="help">The panel only reads the agents' local configuration.</p>
         </div>
         <button className="btn" onClick={agents.reload} disabled={agents.loading}>
-          <Icon name="refresh" />Periksa ulang
+          <Icon name="refresh" />Check again
         </button>
       </div>
-      <Card title="Endpoint MCP" note="Gunakan endpoint ini pada konfigurasi agen." tools={<CopyButton text={MCP_URL} />}>
+      <Card title="MCP endpoint" note="Use this endpoint in the agent configuration." tools={<CopyButton text={MCP_URL} />}>
         <pre>{MCP_URL}</pre>
       </Card>
-      <Card title="Agen yang dikenali" note="Status menunjukkan kecocokan konfigurasi dengan endpoint lokal.">
+      <Card title="Detected agents" note="Status shows whether each configuration matches the local endpoint.">
         <StateView loading={agents.loading} error={agents.error} onRetry={agents.reload}
-                   loadingText="Membaca konfigurasi agen..." empty={!list.length}
-                   emptyTitle="Tidak ada agen yang dikenali" emptyText="Periksa instalasi Claude Code, Codex, atau Grok.">
+                   loadingText="Reading agent configuration..." empty={!list.length}
+                   emptyTitle="No agents detected" emptyText="Check the Claude Code, Codex, or Grok installation.">
           <div className="list">
             {list.map((agent) => {
               const status = verdict(agent);
@@ -71,7 +71,7 @@ export default function Agents(props: { daemon: Daemon }) {
                     <span className="help truncate">{description(agent)}</span>
                   </span>
                   <span className={"badge " + status.tone}>{status.word}</span>
-                  <span className="link">{status.tone === "ok" ? "Lihat konfigurasi" : "Cara menghubungkan"}</span>
+                  <span className="link">{status.tone === "ok" ? "View configuration" : "How to connect"}</span>
                   <Icon name="next" size={13} />
                 </button>
               );
@@ -80,15 +80,15 @@ export default function Agents(props: { daemon: Daemon }) {
         </StateView>
       </Card>
       {selected && (
-        <Drawer label="Konfigurasi MCP" title={selected.name} onClose={() => setOpen(null)}>
+        <Drawer label="MCP configuration" title={selected.name} onClose={() => setOpen(null)}>
           <span className={"badge " + verdict(selected).tone}>{verdict(selected).word}</span>
           <p>{description(selected)}</p>
-          <h3>File konfigurasi</h3>
+          <h3>Configuration file</h3>
           <pre>{selected.config}</pre>
-          <h2>{selected.kind === "command" ? "Perintah terminal" : "Blok konfigurasi TOML"}</h2>
-          <p>{verdict(selected).tone === "ok" ? "Konfigurasi yang direkomendasikan" : howText(selected)}</p>
-          <CopyBlock text={selected.snippet} label={"Konfigurasi " + selected.name} />
-          <div className="notice">Setelah mengubah konfigurasi secara manual, buka sesi baru di agen.</div>
+          <h2>{selected.kind === "command" ? "Terminal command" : "TOML configuration block"}</h2>
+          <p>{verdict(selected).tone === "ok" ? "Recommended configuration" : howText(selected)}</p>
+          <CopyBlock text={selected.snippet} label={selected.name + " configuration"} />
+          <div className="notice">After editing the configuration by hand, start a new session in the agent.</div>
         </Drawer>
       )}
     </div>
@@ -97,6 +97,6 @@ export default function Agents(props: { daemon: Daemon }) {
 
 function description(agent: Agent) {
   if (agent.problem) return problemText(agent);
-  if (!agent.installed) return agent.name + " belum terpasang di komputer ini.";
-  return agent.registered ? "Endpoint MCP sesuai dengan konfigurasi daemon." : "Endpoint MCP belum didaftarkan.";
+  if (!agent.installed) return agent.name + " is not installed on this computer.";
+  return agent.registered ? "The MCP endpoint matches the daemon configuration." : "The MCP endpoint is not registered yet.";
 }

@@ -159,7 +159,22 @@
 .launcher-detail { max-width: 380px; }
 .launcher-detail h2 { margin-bottom: 17px; font-size: 17px; }
 .launcher-detail .launcher-sound { max-width: 300px; }
-.launcher-link-error { margin-top: 12px; color: #ffc0c8; }
+.launcher-link-error { margin-top: 12px; color: #ffc0c8; overflow-wrap: anywhere; }
+.launcher-link-error button { color: #fff; font-weight: 650; text-decoration: underline; }
+.launcher-settings { display: flex; flex-wrap: wrap; align-items: start; gap: clamp(14px, 2.05vw, 29px); }
+.launcher-settings .launcher-detail { flex: 1 1 280px; }
+.launcher-settings .launcher-detail p { margin-top: 10px; font-size: 12.5px; color: var(--launcher-muted); }
+.launcher-field { display: grid; gap: 7px; font-size: 13px; color: var(--launcher-muted); }
+.launcher-field input {
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid #bab2f55c;
+  border-radius: 8px;
+  background: #15192cc2;
+  color: #f5f3ff;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
 
 .launcher-sound { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .launcher-sound-toggle, .launcher-volume { display: flex; align-items: center; gap: 8px; }

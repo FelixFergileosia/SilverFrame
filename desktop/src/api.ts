@@ -63,6 +63,28 @@ export const api = {
   del: <T,>(path: string) => request<T>("DELETE", path),
 };
 
+/** Full path to explainer-media.exe set in the launcher's Settings; empty means search PATH. */
+export function daemonPath(): string {
+  try {
+    return localStorage.getItem("daemonPath") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveDaemonPath(path: string) {
+  try {
+    localStorage.setItem("daemonPath", path);
+  } catch {
+    /* without storage the path is used only until the launcher closes */
+  }
+}
+
+/** Starts the daemon unless it already listens on its port. Resolves true when a new process was started. */
+export function startDaemon(path = daemonPath()): Promise<boolean> {
+  return invoke<boolean>("start_daemon", { path: path || null });
+}
+
 // ---- shapes returned by the daemon ---------------------------------------------------------
 
 export type Status = {

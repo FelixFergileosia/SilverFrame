@@ -33,7 +33,7 @@ export default function WindowControls() {
       <button onClick={() => act("max")} aria-label={maximized ? "Restore" : "Maximize"} title={maximized ? "Restore" : "Maximize"}>
         {maximized ? <RestoreIcon /> : <MaximizeIcon />}
       </button>
-      <button className="close" onClick={() => act("close")} aria-label="Tutup ke tray" title="Tutup ke tray (Keluar dari ikon tray)">
+      <button className="close" onClick={() => act("close")} aria-label="Close to tray" title="Close to tray (quit from the tray icon)">
         <CloseIcon />
       </button>
     </div>
