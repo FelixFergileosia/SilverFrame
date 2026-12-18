@@ -1,5 +1,6 @@
 """Environment checks. Each failed check names the command that fixes it."""
 
+import os
 import shutil
 import subprocess
 import sys
@@ -42,6 +43,9 @@ def run_checks(config: Config, service=None) -> dict:
     checks = []
     py = ".".join(str(part) for part in sys.version_info[:3])
     checks.append(_check("python", sys.version_info >= (3, 11), f"{py} at {sys.executable}", "Use Python 3.11 or newer."))
+    cpus = os.cpu_count() or 1
+    checks.append(_check("cpu", True, f"{cpus} logical CPUs; render_workers default {config.render_workers} "
+                                      f"(render takes workers from 1 to {cpus} per call)", ""))
 
     edge = edge_tts_version()
     command = config.edge_tts_exe or f"{sys.executable} -m edge_tts"

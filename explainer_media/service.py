@@ -1,6 +1,7 @@
 """Tool API. Heavy tools return as soon as the job is queued."""
 
 import json
+import os
 import re
 import secrets
 import threading
@@ -160,6 +161,8 @@ class Service:
             "uptime_secs": round(time.time() - self.started_at),
             "active_jobs": self.store.queue_depth(),
             "lanes": {lane: list(tools) for lane, tools in LANES.items()},
+            "logical_cpus": logical_cpus(),
+            "render_workers": self.config.render_workers,
         }
 
     def _work(self, work_dir: str) -> Path:
@@ -350,7 +353,8 @@ class Service:
         params = self._picture_params("stills", work, stamps, refresh)
         return self._enqueue("stills", work, key_of(params), params)
 
-    def render(self, work_dir: str, out: str, fps: int = 30, range: str | None = None, refresh: bool = False) -> dict:
+    def render(self, work_dir: str, out: str, fps: int = 30, range: str | None = None, refresh: bool = False,
+               workers: int | None = None, draft: bool = False) -> dict:
         work = self._work(work_dir)
         self._require_scene(work)
         narration = work / "narration.wav"
@@ -366,6 +370,14 @@ class Service:
         fps = int(fps)
         if not 1 <= fps <= 60:
             raise ValueError("fps must be from 1 to 60")
+        cpus = logical_cpus()
+        workers = self.config.render_workers if workers is None else int(workers)
+        if not 1 <= workers <= cpus:
+            raise ValueError(f"workers must be from 1 to {cpus}, the logical CPUs on this machine")
+        if draft:
+            fps = min(fps, DRAFT_FPS)
+            if range:
+                raise ValueError("draft renders the whole film; leave range empty")
         spec = _parse_range(range)
         timing = self._timing(work)
         versions = self.versions.as_dict()
@@ -378,6 +390,8 @@ class Service:
             "chromium": versions["chromium"],
             "ffmpeg": versions["ffmpeg"],
         }
+        if draft:
+            chunk_base["scale"] = DRAFT_SCALE
         params = {
             "tool": "render",
             "work_dir": str(work),
@@ -388,9 +402,13 @@ class Service:
             "jpeg_quality": self.config.jpeg_quality,
             "total": timing["total"],
             "chunk_base": chunk_base,
+            "draft": bool(draft),
             **versions,
         }
-        return self._enqueue("render", work, key_of(params), params)
+        # The worker count changes how fast, not what: the same film with other workers is the same job.
+        job_id = key_of(params)
+        params["workers"] = workers
+        return self._enqueue("render", work, job_id, params)
 
     def job_status(self, job_id: str) -> dict:
         job = self.store.get(job_id)
@@ -583,9 +601,17 @@ def _validate_settings(cfg: Config) -> None:
         raise ValueError("elevenlabs_language must be a two-letter ISO 639-1 code such as en or id")
     if not re.fullmatch(r"[a-z0-9_]{3,64}", cfg.elevenlabs_model):
         raise ValueError("elevenlabs_model must be a model_id such as eleven_multilingual_v2")
-    if not 1 <= cfg.render_workers <= 8:
-        raise ValueError("render_workers must be from 1 to 8")
+    if not 1 <= cfg.render_workers <= logical_cpus():
+        raise ValueError(f"render_workers must be from 1 to {logical_cpus()}, the logical CPUs on this machine")
     compile_patterns(cfg.block_patterns)
+
+
+DRAFT_SCALE = 0.5
+DRAFT_FPS = 15
+
+
+def logical_cpus() -> int:
+    return os.cpu_count() or 1
 
 
 def _brief(job: dict) -> dict:

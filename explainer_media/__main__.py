@@ -53,6 +53,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--config", type=Path, help="config.toml to read instead of the default location")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("serve", help="run the daemon on 127.0.0.1 (default command)")
+    sub.add_parser("start", help="start the daemon in the background unless it already answers, then exit")
+    sub.add_parser("connect", help="MCP over stdio for clients: start the daemon when needed and relay to it")
     doctor = sub.add_parser("doctor", help="check edge-tts, ffmpeg, Chromium, fonts, and the data folder")
     doctor.add_argument("--smoke", action="store_true", help="also render the bundled example end to end (no TTS)")
     example = sub.add_parser("example", help="copy a minimal working film folder")
@@ -67,6 +69,10 @@ def main(argv: list[str] | None = None) -> None:
         print(SERVICE_VERSION)
         return
     config = Config.load(args.config)
+    if args.command in ("start", "connect"):
+        from . import launcher
+
+        raise SystemExit(getattr(launcher, args.command)(config, args.config))
     if args.command == "doctor":
         raise SystemExit(_doctor(config, args.smoke))
     if args.command == "example":

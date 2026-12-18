@@ -167,3 +167,40 @@ def test_doctor_smoke_renders_the_bundled_example(tmp_path):
     outcome = smoke(Config(data_dir=tmp_path / "unused", fonts_dir=FONTS))
     assert outcome["ok"], outcome
     assert [row["step"] for row in outcome["steps"]] == ["draft_timing", "check_layout", "stills", "render"]
+
+
+def test_render_takes_workers_per_call_and_draft_renders_small(tmp_path):
+    import os
+
+    import pytest
+
+    work = tmp_path / "film"
+    _scene(work, "<script>window.READY = true; function seek(t) {}</script>", total=0.4)
+    subprocess.check_call(
+        ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", "0.4", str(work / "narration.wav")],
+        stdout=subprocess.DEVNULL,
+    )
+    svc = _service(tmp_path, chunk_seconds=0.2)
+    cpus = os.cpu_count() or 1
+    with pytest.raises(ValueError, match="logical CPUs"):
+        svc.render(str(work), str(tmp_path / "x.mp4"), fps=10, workers=cpus + 1)
+    final = svc.render(str(work), str(tmp_path / "final.mp4"), fps=10, workers=1)
+    svc.drain()
+    done = svc.job_status(final["job_id"])
+    assert done["state"] == "succeeded", done.get("last_error")
+    assert done["result"]["workers"] == 1
+    # The worker count changes speed, not the film: asking again with other workers is the same job.
+    assert svc.render(str(work), str(tmp_path / "final.mp4"), fps=10, workers=2)["job_id"] == final["job_id"]
+
+    with pytest.raises(ValueError, match="draft"):
+        svc.render(str(work), str(tmp_path / "draft.mp4"), draft=True, range="0-0.2")
+    draft = svc.render(str(work), str(tmp_path / "draft.mp4"), fps=30, draft=True)
+    svc.drain()
+    shown = svc.job_status(draft["job_id"])
+    assert shown["state"] == "succeeded", shown.get("last_error")
+    assert shown["result"]["draft"] is True
+    probe = json.loads(subprocess.check_output(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,r_frame_rate", "-of", "json",
+         str(tmp_path / "draft.mp4")], text=True))["streams"][0]
+    assert probe["width"] == 960 and probe["r_frame_rate"] == "15/1"
+    assert svc.status()["logical_cpus"] == cpus

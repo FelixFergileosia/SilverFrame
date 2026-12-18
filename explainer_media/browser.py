@@ -66,10 +66,11 @@ class SceneContractError(Exception):
     """scene.html does not follow the contract: window.READY = true and a global seek(t)."""
 
 
-def open_scene(playwright, work: Path, fonts_dir: Path, ready_timeout_ms: int, frame_timeout_ms: int):
+def open_scene(playwright, work: Path, fonts_dir: Path, ready_timeout_ms: int, frame_timeout_ms: int, scale: float = 1.0):
+    """scale < 1 renders the same 1920x1080 layout into fewer pixels (draft renders)."""
     errors: list[dict] = []
     browser = playwright.chromium.launch()
-    page = browser.new_page(viewport=VIEWPORT)
+    page = browser.new_page(viewport=VIEWPORT, device_scale_factor=scale)
     page.set_default_timeout(frame_timeout_ms)
     page.on("pageerror", lambda exc: record_pageerror(errors, exc))
     install_font_routes(page, fonts_dir)

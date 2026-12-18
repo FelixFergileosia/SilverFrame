@@ -355,10 +355,12 @@ def _render_span(svc, job, work: Path, span: tuple[int, int], fps: int, dest: Pa
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".part.mp4")
+    scale = float(job.params["chunk_base"].get("scale", 1.0))
+    quality = ["-preset", "medium", "-crf", "18"] if scale >= 1 else ["-preset", "veryfast", "-crf", "24"]
     command = [
         "ffmpeg", "-y", "-v", "error",
         "-f", "image2pipe", "-framerate", str(fps), "-c:v", "mjpeg", "-i", "-",
-        "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", *quality, "-pix_fmt", "yuv420p",
         "-an", str(tmp),
     ]
     encoder = subprocess.Popen(command, stdin=subprocess.PIPE)
@@ -366,7 +368,7 @@ def _render_span(svc, job, work: Path, span: tuple[int, int], fps: int, dest: Pa
     try:
         with sync_playwright() as playwright:
             browser, page, errors = open_scene(
-                playwright, work, svc.config.fonts_dir, svc.config.ready_timeout_ms, svc.config.frame_timeout_ms,
+                playwright, work, svc.config.fonts_dir, svc.config.ready_timeout_ms, svc.config.frame_timeout_ms, scale,
             )
             try:
                 for frame in range(span[0], span[1]):
@@ -408,7 +410,9 @@ def execute_render(svc, job) -> None:
     per_chunk = max(1, int(svc.config.chunk_seconds * fps))
     spans = chunk_spans(total_frames, per_chunk)
     spec = job.params.get("range")
-    manifest_rows = svc.store.load_manifest(str(work), fps)
+    draft = bool(job.params.get("draft"))
+    # A draft never feeds a later range render: its chunks have another resolution.
+    manifest_rows = None if draft else svc.store.load_manifest(str(work), fps)
     if spec and not manifest_rows:
         raise RuntimeError("range render needs a previous full render of this work_dir at the same fps")
     manifest = {(row["i0"], row["i1"]): row for row in (manifest_rows or [])}
@@ -440,7 +444,7 @@ def execute_render(svc, job) -> None:
     progress = {"n": already, "lock": threading.Lock()}
     svc.store.mark_running(job.id, total_frames)
     svc.store.touch(job.id, already)
-    workers = max(1, min(svc.config.render_workers, len(to_render) or 1))
+    workers = max(1, min(int(job.params.get("workers") or svc.config.render_workers), len(to_render) or 1))
     if to_render:
         errors: list[BaseException] = []
         with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -488,7 +492,8 @@ def execute_render(svc, job) -> None:
                 saved.append({"i0": span[0], "i1": span[1], "hash": old["hash"], "path": old["path"]})
                 continue
         saved.append({"i0": span[0], "i1": span[1], "hash": current, "path": str(path)})
-    svc.store.save_manifest(str(work), fps, saved)
+    if not draft:
+        svc.store.save_manifest(str(work), fps, saved)
     svc.store.finish(job.id, "succeeded", result={
         "out": str(out),
         "srt": srt_out,
@@ -499,6 +504,7 @@ def execute_render(svc, job) -> None:
         "chunks_from_cache": from_cache,
         "chunks_from_previous_render": reused,
         "workers": workers,
+        "draft": draft,
     })
     svc.log(job.id, f"render {out} patched={range_patched} rendered={len(to_render)} cached={from_cache} previous={reused}")
 

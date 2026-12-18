@@ -31,7 +31,10 @@ succeeded, partial, failed, or cancelled. Narration and pictures run in separate
 The same inputs return the same job and reuse cached clips, frames, and chunks. refresh=true skips the cache.
 Narration text is sent to the chosen provider: Microsoft (edge-tts) or ElevenLabs. Internal hosts, private IPs, emails, and token-like strings are rejected
 unless allow_sensitive=true. The fallback voice is used only when allow_fallback_voice=true.
-Run doctor when a job fails for reasons outside the work folder."""
+Run doctor when a job fails for reasons outside the work folder.
+Before every render, ask the user how many logical CPU cores (workers) this render may use, and pass the answer as
+workers; doctor reports the logical CPUs of this machine. draft=true renders a quick review copy (half resolution,
+at most 15 fps) that never feeds a later range render; write it inside the work folder, not to the delivery path."""
 
 WorkDir = Annotated[str, Field(description="Absolute path of the film's work folder (holds beats.json, scene.html, timing.js).")]
 Refresh = Annotated[bool, Field(description="Ignore cached results for this call and produce them again.")]
@@ -152,8 +155,11 @@ def build_server(service: Service) -> MCPServer:
         fps: Annotated[int, Field(description="Frames per second, 1 to 60.")] = 30,
         range: Annotated[str | None, Field(description="'start-end' in seconds, such as '12.5-40'.")] = None,
         refresh: Refresh = False,
+        workers: Annotated[int | None, Field(description="Parallel render workers, 1 to the logical CPUs of this machine. "
+                                                         "Ask the user before each render; omitted uses the render_workers setting.")] = None,
+        draft: Annotated[bool, Field(description="Quick review copy: half resolution, at most 15 fps, faster encode.")] = False,
     ) -> dict:
-        return service.render(work_dir, out, fps=fps, range=range, refresh=refresh)
+        return service.render(work_dir, out, fps=fps, range=range, refresh=refresh, workers=workers, draft=draft)
 
     @mcp.tool(description="Check this daemon's environment: edge-tts version, ffmpeg, ffprobe, Chromium, fonts, data "
                           "folder, and config. Each failed check names its fix.")

@@ -60,35 +60,40 @@ python -m venv .venv
 explainer-media serve
 ```
 
-MCP ada di `http://127.0.0.1:3196/mcp`, health di `GET /health` (versi, uptime, job aktif per tool).
+MCP ada di `http://127.0.0.1:3196/mcp`, health di `GET /health` (versi, uptime, job aktif per tool, `logical_cpus`, `render_workers`).
 
 Dari checkout repo: `run-explainer-media.ps1` (Windows) atau `run-explainer-media.sh` (macOS/Linux).
 
+`explainer-media start` menyalakan daemon di latar belakang (tanpa jendela, log ke `daemon.log` di folder data) kalau port belum menjawab, lalu keluar. Proses daemon lepas dari pemanggilnya, jadi tetap hidup setelah agen atau terminal ditutup.
+
 Supaya hidup setiap login:
 
-- Windows: `install-login-task.ps1` mendaftarkan scheduled task `ExplainerMedia`.
+- Windows: `install-login-task.ps1` mendaftarkan scheduled task `ExplainerMedia` (`pythonw -m explainer_media start`).
 - macOS: LaunchAgent dengan `ProgramArguments` = `explainer-media serve`.
 - Linux: systemd user unit dengan `ExecStart=%h/.local/bin/explainer-media serve`, lalu `systemctl --user enable --now explainer-media`.
 
 ## Mendaftarkan ke klien MCP
 
+Daftarkan lewat `connect`: server MCP stdio yang menyalakan daemon kalau belum hidup lalu meneruskan setiap pesan ke `/mcp`. Klien tidak lagi gagal connect hanya karena daemon belum dinyalakan, dan daemon yang restart di tengah sesi cukup membuat satu request diulang (daemon stateless lewat HTTP).
+
 Claude Code:
 
 ```sh
-claude mcp add --transport http explainer-media http://127.0.0.1:3196/mcp
+claude mcp add --scope user explainer-media -- "C:\path	o\.venv\Scripts\python.exe" -m explainer_media connect
 ```
 
 Codex (`~/.codex/config.toml`) atau Grok (`~/.grok/config.toml`):
 
 ```toml
 [mcp_servers.explainer-media]
-url = "http://127.0.0.1:3196/mcp"
+command = 'C:\path	o\.venv\Scripts\python.exe'
+args = ["-m", "explainer_media", "connect"]
 enabled = true
-startup_timeout_sec = 5
-tool_timeout_sec = 30
+startup_timeout_sec = 45
+tool_timeout_sec = 60
 ```
 
-Klien lain: transport streamable HTTP ke URL yang sama. Semua tool berat langsung mengembalikan `job_id`, jadi `tool_timeout_sec` pendek sudah cukup.
+`startup_timeout_sec` memberi waktu daemon menyala (±5 dtk). Halaman Agents di aplikasi desktop menampilkan cuplikan ini dengan path Python yang sedang menjalankan daemon. Pendaftaran lama lewat URL (`http://127.0.0.1:3196/mcp`) tetap jalan, tapi gagal connect kalau daemon belum hidup saat sesi agen dimulai.
 
 ## Penyedia narasi
 
@@ -266,7 +271,11 @@ explainer-media import-attempts attempts.tsv en-US-AndrewMultilingualNeural
 
 ## Render
 
-Chromium (Playwright) 1920×1080, 2 worker, JPEG 93, `libx264` preset medium CRF 18, AAC 160k. Chunk 10 dtk berisi video saja; narasi di-mux di akhir. Jumlah frame `int(total × fps)`, dan hasil diverifikasi: satu stream h264, satu aac, durasi dalam 0,05 dtk dari `TIMING.total`.
+Chromium (Playwright) 1920×1080, JPEG 93, `libx264` preset medium CRF 18, AAC 160k. Tiap worker menjalankan Chromium dan encoder sendiri untuk satu chunk.
+
+`workers` di tool `render` menentukan jumlah worker untuk render itu (1 sampai jumlah CPU logis mesin; `doctor` dan `/health` menyebut angkanya). Tanpa `workers`, dipakai setting `render_workers`. Agen menanyakan angka ini ke pengguna sebelum setiap render. Jumlah worker tidak mengubah hasil, jadi permintaan ulang dengan worker lain mengembalikan job yang sama.
+
+`draft=true` membuat salinan review: layout 1920×1080 dirender ke 960×540, paling banyak 15 fps, encode `veryfast`. Draft tidak memakai `range` dan tidak dicatat sebagai render sebelumnya, jadi tidak tercampur ke render `range` berikutnya. Tulis draft di folder kerja, bukan ke path pengiriman. Chunk 10 dtk berisi video saja; narasi di-mux di akhir. Jumlah frame `int(total × fps)`, dan hasil diverifikasi: satu stream h264, satu aac, durasi dalam 0,05 dtk dari `TIMING.total`.
 
 Patokan di satu laptop (film 292 dtk, 30 fps): render penuh 489 dtk, render ulang dari cache ±6 dtk, `range` dua chunk 32 dtk.
 
